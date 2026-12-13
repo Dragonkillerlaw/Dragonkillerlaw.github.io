@@ -1,10 +1,10 @@
-BeforeYouCite developer notes · 0.1.0
+BeforeYouCite developer notes · 0.2.0
 
 [Open the app](https://dragonkillerlaw.github.io/beforeyoucite/) · [User guide / 中文指南](../README.md)
 
 Run locally
 
-Open index.html directly in an up-to-date desktop Chrome or Edge browser. The app bundles Mozilla PDF.js and the matching worker. The synthetic demo needs no input files. Its three matches come from a copied region in A, a rotated copy B, and the corresponding region in B.
+Open index.html directly in an up-to-date desktop Chrome or Edge browser. The app bundles Mozilla PDF.js and the matching worker. The synthetic demo needs no input files. It includes a copied region in A, a rotated copy B, and the corresponding region in B.
 
 Build from source
 
@@ -22,14 +22,15 @@ What is measured
 
 - app.js reads embedded raster image operators with PDF.js. Input images are scaled to at most 1024 pixels on the longer side. Page and image numbers are one-based extraction labels. The embedded raster may differ from the cropped, rotated or recolored figure on the page. The displayed preview is JPEG compressed after computing the scores.
 - engine.mjs checks whole images at similar aspect ratios using grayscale Pearson correlation on 32 × 32 thumbnails. Eight rotations and reflections of a square are supported.
-- Local search samples distinctive centers using local contrast. It filters mostly blank regions, keeps up to 550 points per image, hashes 5 × 5 descriptors, and checks plausible pairs on 41 × 41 patches. The search includes non-overlapping regions within one image. Boxes show evidence windows in working pixels, not estimates of the full repeated area.
-- Only the strongest match per image pair at or above 0.80 is retained. The slider filters those results without rerunning the scan. The default 0.92 is a heuristic that has not been calibrated on a representative corpus. No precision or recall claim is implied.
-- Runtime bounds include 250 images, 45 million working pixels, 64 indexed points per hash bucket and 5,000 result pairs. Split large batches when limits are hit. Files in separate batches are not compared.
-- Each source dimension must be at least 64 pixels. Very narrow images, PDF images above 20 megapixels, vector paths, some masks, repeat operators and unsupported encodings can be omitted or grouped. Low contrast, arbitrary angles and differently scaled local crops can evade detection. Similar backgrounds and templates may trigger alerts. Always check the published panels in context.
+- Local search finds contrast peaks at scale factors 1, √2, 2 and √6.4. It rejects smooth, highly directional and periodic patches before voting. Two sign hashes on a normalized 5 × 5 descriptor propose matches. Verification samples a 17 × 17 grid spanning roughly 17 to 43 working pixels, including mirrored orientations and rotations in 15° steps.
+- A local candidate needs two or more distinct centers that agree on orientation, scale and displacement. The strongest window must score at least 0.80, with supporting windows at 0.86 or higher. Use the location selector to check up to 12 windows per candidate. Boxes show sampled evidence, so repeated regions can extend outside them.
+- Each image pair can contribute one whole-image result and up to four local groups. Near-identical whole images (r ≥ 0.97) skip cross-image local matching. The slider filters by the highest correlation in each group without rerunning the scan. The default 0.92 has not been calibrated on a representative corpus. Several groups can describe one overlap.
+- Runtime bounds include 250 images, 45 million working pixels, up to 2,200 points divided by the scale factor per level (rounded up), 256 entries per hash bucket, 900 votes per transform per pair and 5,000 results. Split large batches if the search limit warning appears. Files in separate batches are not compared.
+- Each source dimension must be at least 64 pixels. Very narrow images, PDF images above 20 megapixels, vector paths, some masks, repeat operators and unsupported encodings can be omitted or grouped. Filtering plot elements can also suppress genuine matches in heat maps, blots and smooth or periodic specimens. Small crops, low contrast, pixel noise, arbitrary angles and scale differences can evade detection. Similar backgrounds and templates may trigger alerts. Always check the published panels in context.
 
 Testing and contributions
 
-The Node tests cover local reflection, image-to-image contrast changes, quarter rotation and negative controls. For UI changes, also try the demo, two PDFs with a shared figure, an unreadable file, and an exported report reopened offline. Please provide synthetic or redistributable examples when reporting issues. Avoid posting confidential manuscripts.
+The Node tests cover local reflection, image-to-image contrast changes, quarter and oblique rotations, a narrow overlap, a resized crop, hatched bars and negative controls. For UI changes, also try the demo, two PDFs with a shared figure, an unreadable file, and an exported report reopened offline. Please provide synthetic or redistributable examples when reporting issues. Avoid posting confidential manuscripts.
 
 Licensing
 

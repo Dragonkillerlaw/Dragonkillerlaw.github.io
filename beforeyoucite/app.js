@@ -21,7 +21,7 @@ function words(){
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset to 0.92','恢复 0.92'),
     stop:tr('Stop','停止'),clear:tr('Clear','清空'),save:tr('Export report','导出报告'),
     how:tr('How to interpret these results','如何理解检查结果'),
-    explain:tr('The default 0.92 is a starting point. Compare labels and controls before drawing conclusions. A score measures grayscale correlation, not intent or reliability. Whole-image comparisons use 32 × 32 thumbnails. Local checks sample textured 41 × 41 regions at one working scale, with flips and quarter turns. Coordinates start at the upper left of the working image. Only the strongest candidate per image pair is shown. Charts, borders and shared controls may match. Scaled crops, vector art and small or faint regions can be missed. Files under 64 pixels on either side are skipped. Up to 250 rasters or 45 megapixels per batch. Reports contain file names and image previews.','默认值 0.92 是试用起点。相关系数反映灰度变化的一致程度，不能说明意图或论文可靠性。请核对图注和是否共用对照。整图使用 32 × 32 缩略图，局部在单一工作尺度抽查 41 × 41 像素纹理块，含镜像和直角旋转。坐标从工作图左上角开始。每对图片只显示最强候选。图表、边框和共用对照可能误报，缩放过的局部、矢量图、小块或低对比度区域可能漏检。任一边小于 64 像素的图会跳过。每批最多 250 张或 4500 万工作像素。导出的报告包含文件名和图片预览。'),
+    explain:tr('Start at 0.92. The slider filters by the highest grayscale correlation in a match. Check captions, controls and credits. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','建议从 0.92 开始。滑块按每组最高灰度相关系数筛选。请回原文核对图注、共用对照和来源。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。'),
     foot:tr('Local figure screening · No uploads','本地图片初筛 · 文件不上传')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
@@ -144,6 +144,13 @@ function examples(){
     ctx.fillStyle=['#ec9f68','#60bea9','#095263','#9ce6d8','#516c91'][i%5];
     ctx.beginPath();ctx.ellipse(rand()*390,rand()*240,rand()*8+2,rand()*3+1,rand()*3,0,Math.PI*2);ctx.fill();
   }
+  // Include fine texture in the demo before copying the region.
+  const frame=ctx.getImageData(0,0,a.width,a.height);
+  for(let i=0;i<frame.data.length;i+=4){
+    const grain=(rand()-.5)*48;
+    for(let j=0;j<3;j++)frame.data[i+j]+=grain;
+  }
+  ctx.putImageData(frame,0,0);
   ctx.save();ctx.translate(0,220);ctx.scale(1,-1);ctx.drawImage(a,18,24,112,105,240,24,112,105);ctx.restore();
   add(makeDoc('Sample-A.png'),a,1);
   const b=canvas(240,390),other=b.getContext('2d');
@@ -202,9 +209,9 @@ function coverage(d){
   else if(d.limit||d.errors||d.skips)parts.push(tr('partial','仅部分检查'));
   return '<div class="line"><span>'+escapeHTML(d.name)+'</span><span class="'+(!d.count||d.limit||d.errors?'issue':'')+'">'+parts.join(' · ')+'</span></div>';
 }
-function side(im,box,label){
+function side(im,box,label,angle=0){
   const [x,y,w,h]=box||[0,0,im.w,im.h];
-  const mark=box?'<span class="box" style="left:'+100*x/im.w+'%;top:'+100*y/im.h+'%;width:'+100*w/im.w+'%;height:'+100*h/im.h+'%"></span>':'';
+  const mark=box?'<span class="box" style="left:'+100*x/im.w+'%;top:'+100*y/im.h+'%;width:'+100*w/im.w+'%;height:'+100*h/im.h+'%;transform:rotate('+angle+'deg)"></span>':'';
   return '<div><div class="label">'+label+' · '+escapeHTML(docs[im.doc].name)+'</div><div class="field"><div><img alt="'+label+'" src="'+im.url+'">'+mark+'</div></div><div class="meta">'+tr('Page ','页 ')+im.page+' · '+tr('Image ','图片 ')+im.id+' · '+im.w+' × '+im.h+(box?' · ('+x+', '+y+')':'')+'</div></div>';
 }
 const trans=[[1,0,0,1],[-1,0,0,1],[1,0,0,-1],[-1,0,0,-1],[0,1,1,0],[0,1,-1,0],[0,-1,1,0],[0,-1,-1,0]];
@@ -212,22 +219,40 @@ function card(m,id){
   const a=images[m.a],b=images[m.b],el=document.createElement('article');
   const scope=a.doc!==b.doc?tr('Across files','跨文件'):m.a===m.b?tr('Within one image','同图内部'):tr('Within file','同一文件');
   const transform=(zh?['原方向','左右翻转','上下翻转','旋转 180°','主对角镜像','顺时针 90°','逆时针 90°','副对角镜像']:['Unchanged','Horizontal flip','Vertical flip','180°','Diagonal flip','90° clockwise','90° counterclockwise','Anti-diagonal flip'])[m.t];
+  const regions=[[m.boxA,m.boxB,m.r],...(m.evidence||[])];
+  const size=m.boxA?tr('Local ','局部 ')+Math.round(m.boxA[2])+' → '+Math.round(m.boxB[2])+' px':tr('Whole image','整图');
+  const rotation=m.deg?(m.deg>0?tr(' + CW ',' + 顺时针 '):tr(' + CCW ',' + 逆时针 '))+Math.abs(m.deg)+'°':'';
+  const picker=m.boxA?'<label>'+tr('Location ','核对位置 ')+'<select>'+regions.map((p,i)=>'<option>'+(i+1)+' / '+regions.length+' · r = '+p[2].toFixed(4)+'</option>').join('')+'</select></label><br>':'';
   el.className='card';
-  el.innerHTML='<div class="bar"><span>'+scope+' · '+(m.boxA?tr('Local 41 × 41','局部 41 × 41'):tr('Whole image','整图'))+' · '+transform+'</span><span class="score">r = '+m.r.toFixed(4)+'</span></div><div class="pair">'+side(a,m.boxA,'A')+side(b,m.boxB,'B')+'</div><div class="inspect"><canvas width="200" height="200"></canvas><div>'+tr('Compare aligned areas','对齐区域叠加比较')+'<br>A <input type="range" aria-label="A / B" value="50"> B<div class="meta">'+tr('Check group labels, shared controls and figure credits.','对照原文核实组别、共用对照与图片来源。')+'</div></div><button></button></div>';
-  const [first,second]=el.querySelectorAll('img'), slider=el.querySelector('input'), ctx=el.querySelector('canvas').getContext('2d');
+  el.innerHTML='<div class="bar"><span>'+scope+' · '+size+' · '+transform+rotation+'</span><span class="score">r = '+m.r.toFixed(4)+'</span></div><div class="pair"></div><div class="inspect"><canvas width="200" height="200"></canvas><div>'+picker+tr('Compare aligned areas','对齐区域叠加比较')+'<br>A <input type="range" aria-label="A / B" value="50"> B<div class="meta">'+tr('Check group labels, shared controls and figure credits.','对照原文核实组别、共用对照与图片来源。')+'</div></div><button></button></div>';
+  let first,second,boxA,boxB;
+  const slider=el.querySelector('input'), ctx=el.querySelector('canvas').getContext('2d');
   function paint(){
     if(!first.naturalWidth||!second.naturalWidth)return;
     ctx.save();
     ctx.translate(100,100);ctx.transform(...trans[m.t],0,0);
-    ctx.drawImage(first,...(m.boxA||[0,0,a.w,a.h]),-100,-100,200,200);
+    ctx.drawImage(first,...(boxA||[0,0,a.w,a.h]),-100,-100,200,200);
     ctx.restore();ctx.save();ctx.globalAlpha=+slider.value/100;
-    ctx.drawImage(second,...(m.boxB||[0,0,b.w,b.h]),0,0,200,200);ctx.restore();
+    if(m.deg){
+      const [x,y,w,h]=boxB;
+      ctx.translate(100,100);ctx.rotate(-m.deg*Math.PI/180);
+      ctx.scale(200/w,200/h);ctx.drawImage(second,-x-w/2,-y-h/2);
+    }else ctx.drawImage(second,...(boxB||[0,0,b.w,b.h]),0,0,200,200);
+    ctx.restore();
   }
-  for(const img of [first,second]){
-    img.onload=paint;
-    img.onclick=()=>img.closest('.field').classList.toggle('expanded');
+  const select=el.querySelector('select');
+  function show(){
+    [boxA,boxB]=regions[select?.selectedIndex??0];
+    el.querySelector('.pair').innerHTML=side(a,boxA,'A')+side(b,boxB,'B',m.deg);
+    [first,second]=el.querySelectorAll('img');
+    for(const img of [first,second]){
+      img.onload=paint;
+      img.onclick=()=>img.closest('.field').classList.toggle('expanded');
+    }
+    paint();
   }
-  slider.oninput=paint;paint();
+  if(select)select.onchange=show;
+  slider.oninput=paint;show();
   const btn=el.querySelector('button');
   function mark(){
     el.classList.toggle('checked',done.has(id));
@@ -266,7 +291,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.1.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.2.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],

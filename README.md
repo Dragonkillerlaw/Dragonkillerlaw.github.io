@@ -1,4 +1,4 @@
-BeforeYouCite · v0.1.0
+BeforeYouCite · v0.2.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -16,9 +16,11 @@ Getting started
 
 使用提示
 
+- 新版按四种尺度寻找局部重叠，支持镜像和每隔 15° 的旋转。每组局部线索需要至少两处位置能按同一种变换对齐。用「核对位置」逐个查看，拖动 A / B 滑块比较，点击原图预览可放大。
+- 橙框标出实际抽样的小块。每组按最高分排序，其他位置的分数可能低于滑块阈值。相同分图可能出现多条线索。
 - 「保存离线版」下载的是空白工具。「导出报告」保存本次检查的文件名、配对图片预览、分数和复核标记，也包括目前被阈值隐藏的候选。请妥善保管未发表材料的报告。
 - 默认 0.92 是方便上手的起点。相关系数不代表造假概率。合法共用对照、重复图表模板或同一数据集的多次展示也可能匹配。
-- 只检查可提取的位图。小图、矢量图、部分扫描件、缩放过的局部以及受密码保护的文档可能无法检查。没有提示不代表论文可靠。
+- 只检查可提取的位图。蛋白条带、平滑色块、小图、矢量图、部分扫描件、缩放过的局部以及受密码保护的文档可能无法检查。没有提示不代表论文可靠。
 
 Privacy and scope
 
