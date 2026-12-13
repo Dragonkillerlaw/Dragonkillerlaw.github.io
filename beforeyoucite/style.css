@@ -1,0 +1,60 @@
+*{box-sizing:border-box;font-weight:400}
+:root{--ink:#153936;--deep:#00695b;--line:#cedbd6;--muted:#496763;--bg:#f5f7f3;--warm:#ad491d}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+.wrap{width:min(1080px,92%);margin:auto}
+.bar,.buttons,.threshold,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:#103b36;color:white}
+header .bar{min-height:74px;font-size:21px;letter-spacing:-.6px;padding:12px 0}
+.logo{width:24px;height:28px;border:2px solid #a5f2c5;border-radius:4px;box-shadow:5px -5px 0 -2px #103b36,5px -5px #a5f2c5;margin:4px 7px 0 0;background:linear-gradient(#a5f2c5,#a5f2c5) center 9px/12px 2px no-repeat,linear-gradient(#a5f2c5,#a5f2c5) center 15px/12px 2px no-repeat}
+small,.eyebrow,output,.score{font:14px ui-monospace,Consolas,monospace;letter-spacing:.3px}
+small{color:#b8d6c8;font-size:12px}
+nav{margin-left:auto}
+button,select{cursor:pointer;font:inherit;font-size:14px;padding:9px 15px;border:1px solid #a7bdb5;color:var(--ink);background:white;border-radius:8px}
+button:hover,button:focus-visible{border-color:var(--deep);background:#def4eb}
+nav button{color:#dcf6eb;border:1px solid #49716a;background:none}
+nav button:hover,nav button:focus-visible{background:#315c57;color:white}
+button:disabled{cursor:default;opacity:.46}
+.primary{background:var(--deep);color:white;border-color:var(--deep)}
+.primary:hover,.primary:focus-visible{background:#064d43}
+#intro{display:grid;grid-template-columns:1fr 1.2fr;gap:44px;align-items:center;padding:46px 0 32px}
+h1{font-size:clamp(31px,3.5vw,48px);line-height:1.16;letter-spacing:-1.5px;margin:13px 0;text-wrap:balance}
+.eyebrow{font-size:12px;color:var(--deep);letter-spacing:2px}
+p,#status,footer,.meta{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+#sub{font-size:16px;max-width:440px}
+#drop{text-align:center;border:1px dashed #71a294;border-radius:14px;background:#e9f3ee;padding:28px 12px;color:var(--deep)}
+#drop.over{background:#cce8da;outline:2px solid var(--deep)}
+#drop .buttons{margin-top:18px;justify-content:center}
+.controls{justify-content:space-between;border-block:1px solid var(--line);padding:18px 0;font-size:14px}
+input{accent-color:var(--deep);cursor:pointer;max-width:100%}
+#slider{width:165px}
+#reset{border:none;background:transparent;text-decoration:underline;padding:4px}
+output,.score{color:var(--deep);font-size:17px}
+#status{margin:16px 0}
+progress{width:100%;accent-color:var(--deep)}
+details{margin-top:20px;padding:12px 0;border-top:1px solid var(--line);font-size:14px}
+summary{cursor:pointer}
+.coverage{max-height:245px;overflow:auto;margin-top:10px}
+.line{padding:8px 0;border-bottom:1px solid #e6ece8;display:flex;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
+.issue,.score{color:var(--warm)}
+h2{font-size:23px;letter-spacing:-.5px;margin:20px 0 8px}
+.card{margin:14px 0 22px;border:1px solid var(--line);padding:20px;border-radius:14px;background:white;break-inside:avoid}
+.card .bar{justify-content:space-between}
+.score{font-size:20px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:14px 0}
+.label{overflow-wrap:anywhere;font-size:14px}
+.field{background:#f0f3f1;display:grid;place-items:center;padding:10px;border-radius:8px;margin:6px 0}
+.field>div{position:relative;max-width:100%;line-height:0}
+.field img{display:block;max-width:100%;max-height:315px;cursor:zoom-in}
+.expanded img{max-height:none;cursor:zoom-out}
+.box{position:absolute;outline:2px solid #f83;box-shadow:0 0 0 3px #fff;pointer-events:none}
+.inspect{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+.inspect canvas{width:144px;height:144px;background:#edf2ef;border-radius:6px}
+.inspect div{max-width:440px}
+.meta{font-size:13px}
+.checked{opacity:.64}
+footer{border-top:1px solid var(--line);padding:14px 0 32px;font-size:12px}
+footer details{display:inline-block;margin:0;padding:0;border:none;font-size:12px;max-width:100%}
+pre{white-space:pre-wrap;max-height:260px;overflow:auto}
+[hidden]{display:none!important}
+@media(max-width:760px){#intro{grid-template-columns:1fr;gap:12px;padding:24px 0}#slider{width:110px}button{padding:8px 10px}.card{padding:12px}.pair{gap:6px}.field{padding:2px}nav{gap:4px}.label{font-size:13px}.inspect canvas{width:112px;height:112px}}
+@media print{nav,.controls,#intro,.card button,#about,footer{display:none}}

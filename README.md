@@ -1,0 +1,29 @@
+BeforeYouCite · v0.1.0
+
+[Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
+
+Check figures before you build on them. BeforeYouCite is a free, local research tool for students working through a reading list. Find similar images, see where they came from, and decide which papers need a closer read.
+
+把准备引用的 PDF 放进同一个文件夹，一次比较论文内部和不同论文之间的图片。点击「试用示例」可以先体验一次合成图片复核。无需账号、服务器、GPU 或 API 密钥。
+
+Getting started
+
+1. Open the checker in a recent desktop Chrome or Edge browser. Click “Try a demo” to see a flipped region and a rotated copy. Switch languages in the top bar.
+2. Choose a folder or select PDF, PNG, JPEG and WebP files. Each scan replaces the previous results.
+3. Check coverage first. A file with no usable images has not been screened. Remaining files may still contain unsupported figures.
+4. Start at 0.92. Lower the cutoff to see weaker matches. Compare the highlighted areas with the blend slider and check captions, control groups, credits and corrections in the source papers.
+5. Mark reviewed pairs and export a portable, interactive HTML report before closing the page. To run without an internet connection, choose “Save offline app” and open that file locally.
+
+使用提示
+
+- 「保存离线版」下载的是空白工具。「导出报告」保存本次检查的文件名、配对图片预览、分数和复核标记，也包括目前被阈值隐藏的候选。请妥善保管未发表材料的报告。
+- 默认 0.92 是方便上手的起点。相关系数不代表造假概率。合法共用对照、重复图表模板或同一数据集的多次展示也可能匹配。
+- 只检查可提取的位图。小图、矢量图、部分扫描件、缩放过的局部以及受密码保护的文档可能无法检查。没有提示不代表论文可靠。
+
+Privacy and scope
+
+Analysis happens in your browser. Opening the hosted version requests the app from GitHub Pages. Documents stay on your device. This version has no telemetry, external lookups or automatic persistent storage. The tool covers image similarity only. It cannot verify a paper's claims or assess intent.
+
+[Technical notes, limitations and development](beforeyoucite/README.md) · [License for the BeforeYouCite code](beforeyoucite/LICENSE)
+
+This repository also serves an older site at its root. The BeforeYouCite license applies only to the new tool and its documentation.

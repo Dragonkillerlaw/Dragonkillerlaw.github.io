@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>BeforeYouCite · Figure review</title>
+<link rel="icon" href="data:,">
+<style>/* STYLE */</style>
+</head>
+<body>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.1.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<main class="wrap">
+<section id="intro">
+ <div><div class="eyebrow">01 / FIGURE REVIEW</div>
+ <h1 id="title"></h1><p id="sub"></p></div>
+ <div id="drop">
+ <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 14v-9h17l7 7v23h-5M29 5v8h7M5 16h23v26H5z"/><path d="M11 34l6-7 6 7m-6-7v12M10 21h12"/></svg>
+ <div id="hint"></div>
+ <div class="buttons"><button id="choose" class="primary"></button><button id="folder"></button><button id="demo"></button></div>
+ <input hidden id="pick" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple>
+ <input hidden id="dir" type="file" multiple webkitdirectory>
+ </div>
+</section>
+<div class="bar controls">
+ <div class="threshold"><label for="slider" id="lbl"></label> <output id="val">0.92</output>
+ <input id="slider" type="range" min="80" max="100" value="92" step="1">
+ <button id="reset"></button></div>
+ <div class="buttons"><button hidden id="stop"></button><button id="clear"></button><button id="save" class="primary"></button></div>
+</div>
+<div role="status" id="status"></div>
+<progress hidden id="progress"></progress>
+<div id="results"></div>
+<details id="about"><summary id="how"></summary><p id="explain"></p></details>
+<footer>BeforeYouCite · <span id="foot"></span> · <details><summary>PDF.js 6.5.438 · Apache 2.0</summary><pre>Copyright Mozilla Foundation. Distributed as compressed modules in this file.
+<!-- LICENSE --></pre></details></footer>
+</main>
+<script type="text/plain" id="pdf">@@LIB@@</script>
+<script type="text/plain" id="pdfWorker">@@WORKER@@</script>
+<script type="text/plain" id="engine">/* MATCH */</script>
+<script>/* LOGIC */</script>
+</body>
+</html>
