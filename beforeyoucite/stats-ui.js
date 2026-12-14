@@ -1,4 +1,15 @@
 const defaults={width:2,minN:20,share:20,minDistinct:3,alpha:.05};
+let statFilter='all',expandedFiles=new Set(),lastFiles=[];
+function resetStatsView(){
+  statFilter='all';expandedFiles=new Set();lastFiles=[];
+  $('docSearch').value='';
+}
+$('docSearch').oninput=()=>renderStats(true);
+$('expandFiles').onclick=()=>{
+  const expand=lastFiles.some(doc=>!expandedFiles.has(doc));
+  for(const doc of lastFiles)expand?expandedFiles.add(doc):expandedFiles.delete(doc);
+  renderStats();
+};
 function statSettings(){
   return Object.fromEntries(Object.entries(defaults).map(([id,fallback])=>{
     const el=$(id);
@@ -12,6 +23,7 @@ for(const id of Object.keys(defaults))$(id).onchange=()=>{setStatSettings(statSe
 $('statsReset').onclick=()=>{setStatSettings();renderStats();};
 function statsWords(){
   const labels={
+    statOptionsLabel:tr('Thresholds and calculation settings','调整阈值与复算设置'),
     modeLabel:tr('Statistics only · skip images','只查统计，跳过图片'),
     pasteTitle:tr('Paste numbers or reported tests','粘贴数据或统计结果'),
     runText:tr('Check pasted text','检查粘贴内容'),tryStats:tr('Try 100 numbers ending in .72','试用 100 个 .72 尾数'),
@@ -22,6 +34,8 @@ function statsWords(){
       '按文件、小数位数、百分号和 CSV / TSV 列分组。未达到不同数值门槛的重复常数仍可展开查看。PDF 可能混入无关数字，建议粘贴单列复查。取整、固定步长也会造成集中。报告会保存提取的数字和匹配的文字。')
   };
   for(const [id,label] of Object.entries(labels))$(id).textContent=label;
+  $('docSearch').placeholder=tr('Find a filename','按文件名查找');
+  $('docSearch').setAttribute('aria-label',$('docSearch').placeholder);
   $('paste').placeholder='1.72\n2.72\n3.72\nF(2, 57) = 3.00, p = .003\nn = 20, M = 3.47\nn = 30, 43.8%';
   [...$('format').options].forEach((o,i)=>o.textContent=[tr('Plain text','普通文本'),tr('Tab-separated','制表符分列'),tr('Comma-separated','逗号分列')][i]);
   $('pasteBox').hidden=!!report;
@@ -98,7 +112,7 @@ function drawGroup(parent,doc,g){
     };
   },8);
 }
-function drawTables(parent,doc,s){
+function drawTables(parent,doc,s,alertsOnly=false){
   const labels={ratio:tr('Count / N','人数与分母'),header:tr('Column N','列分母'),bound:tr('Check group size','核实跨表分母'),
     change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序')};
   const bad=s.tables.filter(x=>x.bad),ok=s.tables.filter(x=>!x.bad);
@@ -112,7 +126,7 @@ function drawTables(parent,doc,s){
     node('div',row,x.raw,'meta');node('div',row,x.formula,'excerpt');
   }
   batch(parent,bad,x=>item(parent,x),6);
-  if(ok.length){
+  if(ok.length&&!alertsOnly){
     const details=node('details',parent);
     node('summary',details,tr('Compatible under assumptions','在上述假设下相容')+' · '+ok.length);
     details.ontoggle=()=>{if(details.open&&details.childElementCount===1)batch(details,ok,x=>item(details,x));};
@@ -120,11 +134,16 @@ function drawTables(parent,doc,s){
 }
 function showTest(parent,doc,row,alpha){
   const state=statusAt(row,alpha);
-  const label={unknown:row.review?tr('Possible method difference','可能存在统计方法差异'):tr('Check method','核实方法'),changed:tr('Significance changes','显著性改变'),
+  const label={unknown:row.review?tr('Possible method difference','可能存在统计方法差异'):tr('Check method','核实方法'),changed:tr('Recalculation crosses α','复算结果跨过显著性阈值'),
     mismatch:tr('Recheck','建议复核'),ok:tr('Compatible','数值相容')}[state];
-  const div=node('div',parent,'','checkRow');
+  const div=node('div',parent,'','checkRow '+state);
   node('span',div,where(doc,row.loc)+(row.endPage?'–'+row.endPage:'')+' · '+row.kind+' · '+label,['ok','unknown'].includes(state)?'meta':'issue');
   node('div',div,row.raw,'excerpt');
+  if(state==='changed'||state==='mismatch'){
+    if(row.expected!=null)node('div',div,state==='changed'?
+      tr('The comparison crosses α = ','按当前算法，结果跨过显著性阈值 α = ')+alpha+tr('. Verify the test and the original text.','。请核对原文和检验方法。'):
+      tr('Check the printed numbers, rounding and method in the paper.','请核对原文数字、舍入精度与检验方法。'),'action');
+  }
   if(row.repaired)node('div',div,tr('Interpreted df as ','自由度按以下数字复算 ')+row.repaired.join(', '),'meta');
   if(row.endPage)node('div',div,tr('Joined across pages. Verify against the PDF.','跨页拼接，请对照原文。'),'meta');
   if(row.expected!=null){
@@ -153,7 +172,7 @@ function showTest(parent,doc,row,alpha){
     node('div',div,note,'meta');
   }
 }
-function renderStats(){
+function renderStats(restart=false){
   const {width,minN,share,minDistinct,alpha}=statSettings();
   const result=$('statsOutput');
   result.replaceChildren();
@@ -174,32 +193,99 @@ function renderStats(){
     files.push({doc,s,groups,rows,count,flagged,alerts,review});
   }
   $('statsPanel').hidden=!files.length;
-  $('statCount').textContent=flags+tr(' groups flagged · ',' 组尾数集中 · ')+mismatches+' / '+total+tr(' reports to recheck',' 条报告数值不符')+' · '+tableAlerts+tr(' table checks to review',' 条表格提示');
-  $('statCount').textContent+=' · '+reviews+tr(' pending review',' 条待核实方法');
-  files.sort((a,b)=>b.count+b.flagged+b.alerts-a.count-a.flagged-a.alerts||b.review-a.review);
-  batch(result,files,({doc,s,groups,rows,count,flagged,alerts,review})=>{
+  if(!files.length)return;
+  const compatible=total-mismatches-reviews;
+  $('statCount').textContent=files.length+tr(' files · ',' 份文件 · ')+total+tr(' inline checks',' 条行内复算');
+  const filters=[
+    ['all',tr('All files','所有文件'),files.length],
+    ['mismatch',tr('Mismatches','数值不符'),mismatches],
+    ['unknown',tr('Check method','待核实方法'),reviews],
+    ['ok',tr('Compatible','数值相容'),compatible],
+    ['tables',tr('Table alerts','表格提示'),tableAlerts],
+    ['tails',tr('Ending clusters','尾数集中'),flags]
+  ];
+  const strip=$('statFilters');
+  strip.replaceChildren();
+  for(const [id,label,n] of filters){
+    const button=node('button',strip);
+    button.dataset.filter=id;
+    node('span',button,label);node('span',button,n,'metric');
+    button.setAttribute('aria-pressed',String(id===statFilter));
+    button.onclick=()=>{
+      statFilter=id;renderStats(true);
+      strip.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+    };
+  }
+  const guidance={
+    all:tr('Select a count to filter. Start with mismatches, then check methods. Only recognized expressions are counted.','点上方数字筛选。先看数值不符，再核实方法。只统计识别到的公式。'),
+    mismatch:tr('Check the source page first. Rounding, PDF extraction or an adjustment can explain the difference.','先对照原文页码。舍入、PDF 提取或统计校正都可能造成差异。'),
+    unknown:tr('Look for test direction and corrections in Methods. These results have no verdict.','请到方法章节查检验方向和多重比较校正。这些结果暂未判定。'),
+    ok:tr('The reported numbers fit the calculation under its assumptions. This does not verify the underlying data.','在当前假设下，数字能对上。原始数据仍需另行核实。'),
+    tables:tr('Check the column, effective sample size and missing values for each alert.','请确认表头、有效样本量及缺失值。'),
+    tails:tr('Open a highlighted ending to see the values. Rounding can produce clusters.','展开标记的尾数查看原值。取整也会造成集中。')
+  };
+  $('guide').textContent=guidance[statFilter];
+  const query=$('docSearch').value.trim().toLowerCase();
+  files.sort((a,b)=>b.count-a.count||b.review-a.review||b.alerts-a.alerts||b.flagged-a.flagged);
+  const visible=files.filter(f=>f.doc.name.toLowerCase().includes(query)&&(
+    statFilter==='all'||(statFilter==='tables'?f.alerts:statFilter==='tails'?f.flagged:f.rows.some(r=>r.status===statFilter))));
+  if(restart||!lastFiles.length){
+    expandedFiles=new Set(visible.slice(0,visible.length<=3?3:1).map(f=>f.doc));
+  }
+  lastFiles=visible.map(f=>f.doc);
+  $('shown').textContent=visible.length+' / '+files.length+tr(' files',' 份文件');
+  const updateExpand=()=>{
+    $('expandFiles').hidden=!visible.length;
+    $('expandFiles').textContent=lastFiles.every(d=>expandedFiles.has(d))?tr('Collapse all','全部收起'):tr('Expand all','全部展开');
+  };
+  updateExpand();
+  if(!visible.length)node('p',result,query?tr('No matches. Clear the filename or change the filter.','没有匹配的文件。请清空文件名或切换分类。'):tr('No entries in this category. Choose All files to check coverage.','这一类没有记录。请点「所有文件」查看检查范围。'),'empty');
+  const all=statFilter==='all';
+  batch(result,visible,({doc,s,groups,rows,count,flagged,alerts,review})=>{
     const div=node('details',result,'','statFile');
     const heading=node('summary',div,doc.name);
-    if(review)node('span',heading,' · '+review+tr(' pending review',' 条待核实方法'),'meta');
-    node('span',heading,'  ·  '+flagged+' / '+groups.length+tr(' groups flagged',' 组尾数集中')+'  ·  '+count+' / '+rows.length+tr(' mismatches',' 条不符')+(alerts?' · '+alerts+tr(' table alerts',' 条表格提示'):''),count||flagged||alerts?'issue':'meta');
+    const badge=(n,en,cn,cls)=>{if(n)node('span',heading,n+tr(en,cn),'badge '+cls);};
+    badge(count,' mismatches',' 条不符','hot');
+    badge(review,' pending',' 条待核实','pending');
+    badge(alerts,' table alerts',' 项表格提示','hot');
+    badge(flagged,' clusters',' 组尾数集中','hot');
+    badge(rows.length-count-review,' compatible',' 条相容','good');
+    if(!rows.length)node('span',heading,tr('No inline tests read','未读取到行内统计式'),'badge pending');
+    if(s.limited||s.missed||doc.errors||s.tablesLimited)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
     function fill(){
       if(!div.open||div.childElementCount>1)return;
       if(s.limited||s.missed||doc.errors)node('p',div,tr('Partial or missing text. See coverage below.','文字缺失或结果不完整，请查看下方检查范围。'),'issue');
       if(s.tablesLimited)node('p',div,tr('Table checks truncated.','表格检查达到上限，结果不完整。'),'issue');
-      drawTables(div,doc,s);
-      if(groups.length){
-        node('h3',div,tr('Decimal endings · select a row to see the values','小数尾数 · 点开一行查看原数'));
-        batch(div,groups,g=>drawGroup(div,doc,g),5);
-      }else node('p',div,tr('No extracted decimals at this precision.','未提取到满足当前位数的小数。'));
-      if(rows.length){
+      const wanted=rows.filter(r=>all||r.status===statFilter);
+      const showRows=(parent,items)=>batch(parent,items,row=>showTest(parent,doc,row,alpha));
+      if(wanted.length){
         node('h3',div,tr('Reported results','统计报告复算'));
-        node('p',div,tr('Compare both directions and two-sided p for t, r and Z. F and χ² use upper tails. Pending results are unclassified. Check the original methods. GRIM assumes one integer per person and percentages a fixed denominator. Both assume unweighted observations.',
-          't、r、Z 同时算双侧和两个单侧，F、χ² 按右尾。待核实项未判定对错，请查原文方法。GRIM 假设每人一个整数评分，百分比假设分母固定，均假设无加权。'));
-        batch(div,rows,row=>showTest(div,doc,row,alpha));
-      }else node('p',div,tr('No inline tests recognized.','没有识别到可复算的行内统计式。'));
+        const attention=wanted.filter(r=>r.status!=='ok');
+        const ok=wanted.filter(r=>r.status==='ok');
+        showRows(div,attention);
+        if(ok.length&&all&&attention.length){
+          const detail=node('details',div);
+          node('summary',detail,tr('Show compatible results','查看相容结果')+' · '+ok.length);
+          detail.ontoggle=()=>{if(detail.open&&detail.childElementCount===1)showRows(detail,ok);};
+        }else if(ok.length)showRows(div,ok);
+      }
+      if(all||statFilter==='tables')drawTables(div,doc,s,!all);
+      if(all||statFilter==='tails'){
+        const selected=all?groups:groups.filter(g=>g.flag);
+        if(selected.length){
+          const box=node('details',div);
+          node('summary',box,tr('Decimal endings · choose a row to see the values','小数尾数 · 点开一行查看原值')+' · '+selected.length);
+          box.open=!all||flagged>0||!rows.length;
+          batch(box,selected,g=>drawGroup(box,doc,g),5);
+        }else node('p',div,tr('No decimals at this precision.','未提取到满足当前位数的小数。'));
+      }
     }
-    div.ontoggle=fill;
-    div.open=files.length<=3||div===result.firstElementChild;
+    div.open=expandedFiles.has(doc);
+    div.ontoggle=()=>{
+      if(!div.isConnected)return;
+      if(div.open)expandedFiles.add(doc);else expandedFiles.delete(doc);
+      updateExpand();fill();
+    };
     fill();
   });
 }

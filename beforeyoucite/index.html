@@ -96,14 +96,46 @@ pre{white-space:pre-wrap;max-height:260px;overflow:auto}
 .number{background:#f0f5f2;padding:5px 10px;border-radius:5px;font-size:14px}
 mark{background:#f9dfb6;color:#66320c}
 .checkRow{border-top:1px solid var(--line);padding:10px 0}
+header{position:sticky;top:0;z-index:5}
+header .bar{min-height:64px}
+#lang{background:#effbf3;color:var(--ink);min-width:80px}
+#lang:hover{background:#c3ecd9}
+:focus-visible{outline:3px solid #4c9e95;outline-offset:3px}
+.report #intro{display:block;padding:25px 0 10px}
+.report h1{font-size:32px;margin:6px 0}
+.report #sub{display:none}
+.report .controls:not(:has(.threshold:not([hidden]))){border:none;padding:0;justify-content:flex-end}
+#statFilters{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:16px 0 12px}
+#statFilters button{display:flex;align-items:flex-start;flex-direction:column;text-align:left;border:1px solid var(--line);padding:13px 16px;border-radius:12px;justify-content:space-between}
+#statFilters button[aria-pressed="true"]{background:#10554b;color:white;border-color:#10554b}
+#statFilters button[data-filter="mismatch"]:not([aria-pressed="true"]){color:#a6401c}
+.metric{font-size:29px;line-height:1.2;margin-top:8px;font-variant-numeric:tabular-nums}
+#statCount{color:var(--muted);margin-left:auto}
+#guide{border-left:3px solid #399583;padding:8px 14px;background:#e7f2ed;font-size:14px}
+.tools{margin:16px 0 8px}
+#docSearch{border:1px solid #a7bdb5;background:white;border-radius:8px;padding:10px 14px;font:14px system-ui;color:var(--ink);width:min(340px,100%);cursor:text}
+#expandFiles{margin-left:auto}
+#statOptions{border:0;padding:5px 0;margin:0;color:var(--deep)}
+.badge{display:inline-block;border-radius:5px;padding:3px 8px;margin:3px 0 3px 8px;font-size:13px}
+.hot{background:#feefe3;color:#963814}.pending{background:#eef0fc;color:#454885}.good{background:#e7f4ed;color:#19654e}
+.checkRow{margin:12px 0;padding:12px 16px;background:#f6f9f7;border-radius:6px;border:0;border-left:3px solid #9acabc}
+.checkRow.unknown{background:#f6f6fc;border-left-color:#7675bb}
+.checkRow.mismatch,.checkRow.changed{border-left-color:#c96336;background:#fff8f2}
+.excerpt{margin:4px 0;white-space:normal;overflow-wrap:anywhere}
+.action{margin:6px 0}
+.empty{text-align:center;background:white;border:1px dashed var(--line);padding:25px;border-radius:8px}
+@media(min-width:761px){.report .controls:has(.threshold[hidden]){margin-top:-58px;min-height:48px}}
+@media(max-width:820px){#statFilters{grid-template-columns:repeat(3,1fr)}#statFilters button{padding:10px}.metric{font-size:23px}}
+@media(max-width:540px){header .bar{font-size:17px;gap:6px}nav{margin-left:auto}header small{display:none}#lang{min-width:0}#statFilters{gap:6px}#statFilters button{font-size:13px;padding:9px 6px}#docSearch{width:100%}.badge{margin:4px 4px 4px 0}.report #intro{padding:14px 0}.report .controls{justify-content:flex-start}.checkRow{padding:10px}}
+@media print{#statOptions,.tools{display:none}header{position:static}}
 @media(max-width:540px){.statFile{padding:11px}.freq{grid-template-columns:46px 1fr;gap:2px 10px}.freq>span:last-child{grid-column:2}.settings{gap:8px}.settings input{width:65px}}
 </style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.6.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.7.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
- <div><div class="eyebrow">FIGURES + STATISTICS</div>
+ <div><div class="eyebrow" id="kicker"></div>
  <h1 id="title"></h1><p id="sub"></p></div>
  <div id="drop">
  <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 14v-9h17l7 7v23h-5M29 5v8h7M5 16h23v26H5z"/><path d="M11 34l6-7 6 7m-6-7v12M10 21h12"/></svg>
@@ -129,6 +161,10 @@ mark{background:#f9dfb6;color:#66320c}
 <progress hidden id="progress"></progress>
 <section id="statsPanel" hidden>
  <div class="bar"><h2 id="statsTitle"></h2><span id="statCount" role="status"></span></div>
+ <div id="statFilters"></div>
+ <div id="guide" role="status"></div>
+ <div class="bar tools"><input id="docSearch" type="search" autocomplete="off"><span id="shown" class="meta" aria-live="polite"></span><button id="expandFiles"></button></div>
+ <details id="statOptions"><summary id="statOptionsLabel"></summary>
  <div class="buttons settings">
  <label><span id="widthLabel"></span> <select id="width"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
  <label><span id="nLabel"></span> <input type="number" id="minN" min="2" max="50000" value="20"></label>
@@ -136,7 +172,7 @@ mark{background:#f9dfb6;color:#66320c}
  <label><span id="distinctLabel"></span> <input type="number" id="minDistinct" value="3" min="1" max="50000"></label>
  <label>α <select id="alpha"><option>0.01</option><option selected>0.05</option><option>0.10</option></select></label>
  <button id="statsReset"></button></div>
- <p id="statNote"></p>
+ <p id="statNote"></p></details>
  <div id="statsOutput"></div>
 </section>
 <div id="results"></div>
@@ -813,7 +849,14 @@ if(typeof self!=='undefined' && typeof document==='undefined'){
 const $=id=>document.getElementById(id);
 const report=window.savedReview;
 const initial='<!doctype html>\n'+document.documentElement.outerHTML;
-let zh=report?.zh??navigator.language.startsWith('zh');
+function preferredLanguage(){
+  try{
+    const saved=localStorage.getItem('beforeyoucite.lang');
+    if(saved==='en'||saved==='zh')return saved==='zh';
+  }catch{} // Storage may be disabled on local files.
+  return navigator.language.startsWith('zh');
+}
+let zh=report?.zh??preferredLanguage();
 const tr=(en,cn)=>zh?cn:en;
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nextFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
@@ -1330,6 +1373,17 @@ function suffixGroups(s,width=2,minN=20,share=20,minDistinct=3){
 }
 
 const defaults={width:2,minN:20,share:20,minDistinct:3,alpha:.05};
+let statFilter='all',expandedFiles=new Set(),lastFiles=[];
+function resetStatsView(){
+  statFilter='all';expandedFiles=new Set();lastFiles=[];
+  $('docSearch').value='';
+}
+$('docSearch').oninput=()=>renderStats(true);
+$('expandFiles').onclick=()=>{
+  const expand=lastFiles.some(doc=>!expandedFiles.has(doc));
+  for(const doc of lastFiles)expand?expandedFiles.add(doc):expandedFiles.delete(doc);
+  renderStats();
+};
 function statSettings(){
   return Object.fromEntries(Object.entries(defaults).map(([id,fallback])=>{
     const el=$(id);
@@ -1343,6 +1397,7 @@ for(const id of Object.keys(defaults))$(id).onchange=()=>{setStatSettings(statSe
 $('statsReset').onclick=()=>{setStatSettings();renderStats();};
 function statsWords(){
   const labels={
+    statOptionsLabel:tr('Thresholds and calculation settings','调整阈值与复算设置'),
     modeLabel:tr('Statistics only · skip images','只查统计，跳过图片'),
     pasteTitle:tr('Paste numbers or reported tests','粘贴数据或统计结果'),
     runText:tr('Check pasted text','检查粘贴内容'),tryStats:tr('Try 100 numbers ending in .72','试用 100 个 .72 尾数'),
@@ -1353,6 +1408,8 @@ function statsWords(){
       '按文件、小数位数、百分号和 CSV / TSV 列分组。未达到不同数值门槛的重复常数仍可展开查看。PDF 可能混入无关数字，建议粘贴单列复查。取整、固定步长也会造成集中。报告会保存提取的数字和匹配的文字。')
   };
   for(const [id,label] of Object.entries(labels))$(id).textContent=label;
+  $('docSearch').placeholder=tr('Find a filename','按文件名查找');
+  $('docSearch').setAttribute('aria-label',$('docSearch').placeholder);
   $('paste').placeholder='1.72\n2.72\n3.72\nF(2, 57) = 3.00, p = .003\nn = 20, M = 3.47\nn = 30, 43.8%';
   [...$('format').options].forEach((o,i)=>o.textContent=[tr('Plain text','普通文本'),tr('Tab-separated','制表符分列'),tr('Comma-separated','逗号分列')][i]);
   $('pasteBox').hidden=!!report;
@@ -1429,7 +1486,7 @@ function drawGroup(parent,doc,g){
     };
   },8);
 }
-function drawTables(parent,doc,s){
+function drawTables(parent,doc,s,alertsOnly=false){
   const labels={ratio:tr('Count / N','人数与分母'),header:tr('Column N','列分母'),bound:tr('Check group size','核实跨表分母'),
     change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序')};
   const bad=s.tables.filter(x=>x.bad),ok=s.tables.filter(x=>!x.bad);
@@ -1443,7 +1500,7 @@ function drawTables(parent,doc,s){
     node('div',row,x.raw,'meta');node('div',row,x.formula,'excerpt');
   }
   batch(parent,bad,x=>item(parent,x),6);
-  if(ok.length){
+  if(ok.length&&!alertsOnly){
     const details=node('details',parent);
     node('summary',details,tr('Compatible under assumptions','在上述假设下相容')+' · '+ok.length);
     details.ontoggle=()=>{if(details.open&&details.childElementCount===1)batch(details,ok,x=>item(details,x));};
@@ -1451,11 +1508,16 @@ function drawTables(parent,doc,s){
 }
 function showTest(parent,doc,row,alpha){
   const state=statusAt(row,alpha);
-  const label={unknown:row.review?tr('Possible method difference','可能存在统计方法差异'):tr('Check method','核实方法'),changed:tr('Significance changes','显著性改变'),
+  const label={unknown:row.review?tr('Possible method difference','可能存在统计方法差异'):tr('Check method','核实方法'),changed:tr('Recalculation crosses α','复算结果跨过显著性阈值'),
     mismatch:tr('Recheck','建议复核'),ok:tr('Compatible','数值相容')}[state];
-  const div=node('div',parent,'','checkRow');
+  const div=node('div',parent,'','checkRow '+state);
   node('span',div,where(doc,row.loc)+(row.endPage?'–'+row.endPage:'')+' · '+row.kind+' · '+label,['ok','unknown'].includes(state)?'meta':'issue');
   node('div',div,row.raw,'excerpt');
+  if(state==='changed'||state==='mismatch'){
+    if(row.expected!=null)node('div',div,state==='changed'?
+      tr('The comparison crosses α = ','按当前算法，结果跨过显著性阈值 α = ')+alpha+tr('. Verify the test and the original text.','。请核对原文和检验方法。'):
+      tr('Check the printed numbers, rounding and method in the paper.','请核对原文数字、舍入精度与检验方法。'),'action');
+  }
   if(row.repaired)node('div',div,tr('Interpreted df as ','自由度按以下数字复算 ')+row.repaired.join(', '),'meta');
   if(row.endPage)node('div',div,tr('Joined across pages. Verify against the PDF.','跨页拼接，请对照原文。'),'meta');
   if(row.expected!=null){
@@ -1484,7 +1546,7 @@ function showTest(parent,doc,row,alpha){
     node('div',div,note,'meta');
   }
 }
-function renderStats(){
+function renderStats(restart=false){
   const {width,minN,share,minDistinct,alpha}=statSettings();
   const result=$('statsOutput');
   result.replaceChildren();
@@ -1505,32 +1567,99 @@ function renderStats(){
     files.push({doc,s,groups,rows,count,flagged,alerts,review});
   }
   $('statsPanel').hidden=!files.length;
-  $('statCount').textContent=flags+tr(' groups flagged · ',' 组尾数集中 · ')+mismatches+' / '+total+tr(' reports to recheck',' 条报告数值不符')+' · '+tableAlerts+tr(' table checks to review',' 条表格提示');
-  $('statCount').textContent+=' · '+reviews+tr(' pending review',' 条待核实方法');
-  files.sort((a,b)=>b.count+b.flagged+b.alerts-a.count-a.flagged-a.alerts||b.review-a.review);
-  batch(result,files,({doc,s,groups,rows,count,flagged,alerts,review})=>{
+  if(!files.length)return;
+  const compatible=total-mismatches-reviews;
+  $('statCount').textContent=files.length+tr(' files · ',' 份文件 · ')+total+tr(' inline checks',' 条行内复算');
+  const filters=[
+    ['all',tr('All files','所有文件'),files.length],
+    ['mismatch',tr('Mismatches','数值不符'),mismatches],
+    ['unknown',tr('Check method','待核实方法'),reviews],
+    ['ok',tr('Compatible','数值相容'),compatible],
+    ['tables',tr('Table alerts','表格提示'),tableAlerts],
+    ['tails',tr('Ending clusters','尾数集中'),flags]
+  ];
+  const strip=$('statFilters');
+  strip.replaceChildren();
+  for(const [id,label,n] of filters){
+    const button=node('button',strip);
+    button.dataset.filter=id;
+    node('span',button,label);node('span',button,n,'metric');
+    button.setAttribute('aria-pressed',String(id===statFilter));
+    button.onclick=()=>{
+      statFilter=id;renderStats(true);
+      strip.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+    };
+  }
+  const guidance={
+    all:tr('Select a count to filter. Start with mismatches, then check methods. Only recognized expressions are counted.','点上方数字筛选。先看数值不符，再核实方法。只统计识别到的公式。'),
+    mismatch:tr('Check the source page first. Rounding, PDF extraction or an adjustment can explain the difference.','先对照原文页码。舍入、PDF 提取或统计校正都可能造成差异。'),
+    unknown:tr('Look for test direction and corrections in Methods. These results have no verdict.','请到方法章节查检验方向和多重比较校正。这些结果暂未判定。'),
+    ok:tr('The reported numbers fit the calculation under its assumptions. This does not verify the underlying data.','在当前假设下，数字能对上。原始数据仍需另行核实。'),
+    tables:tr('Check the column, effective sample size and missing values for each alert.','请确认表头、有效样本量及缺失值。'),
+    tails:tr('Open a highlighted ending to see the values. Rounding can produce clusters.','展开标记的尾数查看原值。取整也会造成集中。')
+  };
+  $('guide').textContent=guidance[statFilter];
+  const query=$('docSearch').value.trim().toLowerCase();
+  files.sort((a,b)=>b.count-a.count||b.review-a.review||b.alerts-a.alerts||b.flagged-a.flagged);
+  const visible=files.filter(f=>f.doc.name.toLowerCase().includes(query)&&(
+    statFilter==='all'||(statFilter==='tables'?f.alerts:statFilter==='tails'?f.flagged:f.rows.some(r=>r.status===statFilter))));
+  if(restart||!lastFiles.length){
+    expandedFiles=new Set(visible.slice(0,visible.length<=3?3:1).map(f=>f.doc));
+  }
+  lastFiles=visible.map(f=>f.doc);
+  $('shown').textContent=visible.length+' / '+files.length+tr(' files',' 份文件');
+  const updateExpand=()=>{
+    $('expandFiles').hidden=!visible.length;
+    $('expandFiles').textContent=lastFiles.every(d=>expandedFiles.has(d))?tr('Collapse all','全部收起'):tr('Expand all','全部展开');
+  };
+  updateExpand();
+  if(!visible.length)node('p',result,query?tr('No matches. Clear the filename or change the filter.','没有匹配的文件。请清空文件名或切换分类。'):tr('No entries in this category. Choose All files to check coverage.','这一类没有记录。请点「所有文件」查看检查范围。'),'empty');
+  const all=statFilter==='all';
+  batch(result,visible,({doc,s,groups,rows,count,flagged,alerts,review})=>{
     const div=node('details',result,'','statFile');
     const heading=node('summary',div,doc.name);
-    if(review)node('span',heading,' · '+review+tr(' pending review',' 条待核实方法'),'meta');
-    node('span',heading,'  ·  '+flagged+' / '+groups.length+tr(' groups flagged',' 组尾数集中')+'  ·  '+count+' / '+rows.length+tr(' mismatches',' 条不符')+(alerts?' · '+alerts+tr(' table alerts',' 条表格提示'):''),count||flagged||alerts?'issue':'meta');
+    const badge=(n,en,cn,cls)=>{if(n)node('span',heading,n+tr(en,cn),'badge '+cls);};
+    badge(count,' mismatches',' 条不符','hot');
+    badge(review,' pending',' 条待核实','pending');
+    badge(alerts,' table alerts',' 项表格提示','hot');
+    badge(flagged,' clusters',' 组尾数集中','hot');
+    badge(rows.length-count-review,' compatible',' 条相容','good');
+    if(!rows.length)node('span',heading,tr('No inline tests read','未读取到行内统计式'),'badge pending');
+    if(s.limited||s.missed||doc.errors||s.tablesLimited)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
     function fill(){
       if(!div.open||div.childElementCount>1)return;
       if(s.limited||s.missed||doc.errors)node('p',div,tr('Partial or missing text. See coverage below.','文字缺失或结果不完整，请查看下方检查范围。'),'issue');
       if(s.tablesLimited)node('p',div,tr('Table checks truncated.','表格检查达到上限，结果不完整。'),'issue');
-      drawTables(div,doc,s);
-      if(groups.length){
-        node('h3',div,tr('Decimal endings · select a row to see the values','小数尾数 · 点开一行查看原数'));
-        batch(div,groups,g=>drawGroup(div,doc,g),5);
-      }else node('p',div,tr('No extracted decimals at this precision.','未提取到满足当前位数的小数。'));
-      if(rows.length){
+      const wanted=rows.filter(r=>all||r.status===statFilter);
+      const showRows=(parent,items)=>batch(parent,items,row=>showTest(parent,doc,row,alpha));
+      if(wanted.length){
         node('h3',div,tr('Reported results','统计报告复算'));
-        node('p',div,tr('Compare both directions and two-sided p for t, r and Z. F and χ² use upper tails. Pending results are unclassified. Check the original methods. GRIM assumes one integer per person and percentages a fixed denominator. Both assume unweighted observations.',
-          't、r、Z 同时算双侧和两个单侧，F、χ² 按右尾。待核实项未判定对错，请查原文方法。GRIM 假设每人一个整数评分，百分比假设分母固定，均假设无加权。'));
-        batch(div,rows,row=>showTest(div,doc,row,alpha));
-      }else node('p',div,tr('No inline tests recognized.','没有识别到可复算的行内统计式。'));
+        const attention=wanted.filter(r=>r.status!=='ok');
+        const ok=wanted.filter(r=>r.status==='ok');
+        showRows(div,attention);
+        if(ok.length&&all&&attention.length){
+          const detail=node('details',div);
+          node('summary',detail,tr('Show compatible results','查看相容结果')+' · '+ok.length);
+          detail.ontoggle=()=>{if(detail.open&&detail.childElementCount===1)showRows(detail,ok);};
+        }else if(ok.length)showRows(div,ok);
+      }
+      if(all||statFilter==='tables')drawTables(div,doc,s,!all);
+      if(all||statFilter==='tails'){
+        const selected=all?groups:groups.filter(g=>g.flag);
+        if(selected.length){
+          const box=node('details',div);
+          node('summary',box,tr('Decimal endings · choose a row to see the values','小数尾数 · 点开一行查看原值')+' · '+selected.length);
+          box.open=!all||flagged>0||!rows.length;
+          batch(box,selected,g=>drawGroup(box,doc,g),5);
+        }else node('p',div,tr('No decimals at this precision.','未提取到满足当前位数的小数。'));
+      }
     }
-    div.ontoggle=fill;
-    div.open=files.length<=3||div===result.firstElementChild;
+    div.open=expandedFiles.has(doc);
+    div.ontoggle=()=>{
+      if(!div.isConnected)return;
+      if(div.open)expandedFiles.add(doc);else expandedFiles.delete(doc);
+      updateExpand();fill();
+    };
     fill();
   });
 }
@@ -1540,6 +1669,7 @@ function words(){
   document.documentElement.lang=zh?'zh-CN':'en';
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
+    kicker:report?tr('LOCAL COPY','本地副本'):tr('FIGURES + STATISTICS','图片与统计初筛'),
     title:tr('Check figures and statistics','引用之前，核对图片与数字'),
     sub:tr('Find similar images, check reported p-values and inspect repeated decimal endings. Your files stay in this browser. No sign-in or upload.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。文件只在当前浏览器处理，无需登录或上传。'),
     hint:tr('Drop PDFs, images or data files here','拖入 PDF、图片或数据文件'),
@@ -1551,6 +1681,12 @@ function words(){
     foot:tr('Local screening · No uploads','本地初筛 · 文件不上传')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
+  document.title='BeforeYouCite · '+(report?tr('Review report','复核报告'):labels.title);
+  $('lang').lang=zh?'en':'zh-CN';
+  $('lang').setAttribute('aria-label',zh?'Switch to English':'切换为中文');
+  document.body.classList.toggle('report',!!report);
+  document.querySelector('.threshold').hidden=!images.length;
+  document.querySelector('.controls').hidden=!busy&&!docs.length;
   if(report) $('title').textContent=tr('Review report','复核报告');
   if(report) $('sub').textContent=tr('Local results, numeric excerpts and image previews.','本地检查结果、数字摘录与图片预览。');
   $('offline').hidden=$('drop').hidden=!!report;
@@ -1562,6 +1698,7 @@ function words(){
   $('clear').disabled=busy||!docs.length;
 }
 function reset(){
+  resetStatsView();
   docs=[]; images=[]; hits=[]; done.clear(); failure=''; saturated=demo=false; pixels=0;pageSize=10;
 }
 function readGray(ctx,w,h){
@@ -1884,7 +2021,9 @@ function draw(){
   if(failure==='engine')$('status').textContent=tr('Comparison failed. Try a smaller batch in a current desktop browser.','比对失败，请用新版桌面浏览器缩小批次重试。');
   else if(failure==='stopped')$('status').textContent=tr('Stopped. No results kept.','已停止，未保留结果。');
   else if(!docs.length)$('status').textContent=tr('PDF · JPEG · PNG · WebP · TXT · CSV · TSV   /   Each scan replaces the previous results.','PDF · JPEG · PNG · WebP · TXT · CSV · TSV　/　新一轮检查会替换当前结果。');
-  else $('status').textContent=(demo?tr('Synthetic demo · ','合成示例 · '):'')+docs.length+tr(' files · ',' 个文件 · ')+images.length+tr(' extracted images · ',' 张已提取图片 · ')+docs.filter(d=>!d.count&&!d.only).length+tr(' failed image extractions',' 个文件未提取到可用图片');
+  else $('status').textContent=(demo?tr('Synthetic demo · ','合成示例 · '):'')+(docs.every(d=>d.only)
+    ?tr('Statistics only · Images skipped','仅检查统计 · 已跳过图片')
+    :docs.length+tr(' files · ',' 个文件 · ')+images.length+tr(' extracted images · ',' 张已提取图片 · ')+docs.filter(d=>!d.count&&!d.only).length+tr(' failed image extractions',' 个文件未提取到可用图片'));
   if(!docs.length)return;
   results.innerHTML='<details '+((open??docs.some(d=>(!d.count&&!d.only)||d.errors||d.limit||d.stats?.limited||d.stats?.missed))?'open':'')+'><summary>'+tr('Coverage by file','逐份查看检查范围')+'</summary><div class="coverage">'+docs.map(coverage).join('')+'</div></details>';
   if(failure||!images.length)return;
@@ -1906,7 +2045,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.6.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.7.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
@@ -1921,7 +2060,11 @@ $('save').onclick=()=>{
 };
 $('stop').onclick=()=>{cancelled=true;runner?.();task?.destroy().catch(()=>{});};
 $('clear').onclick=()=>{$('paste').value='';reset();words();draw();};
-$('lang').onclick=()=>{zh=!zh;words();draw();};
+$('lang').onclick=()=>{
+  zh=!zh;
+  if(!report)try{localStorage.setItem('beforeyoucite.lang',zh?'zh':'en');}catch{}
+  words();draw();
+};
 $('slider').oninput=()=>{pageSize=10;draw();};
 $('reset').onclick=()=>{$('slider').value=92;draw();};
 $('demo').onclick=()=>start([],true);

@@ -2,7 +2,14 @@
 const $=id=>document.getElementById(id);
 const report=window.savedReview;
 const initial='<!doctype html>\n'+document.documentElement.outerHTML;
-let zh=report?.zh??navigator.language.startsWith('zh');
+function preferredLanguage(){
+  try{
+    const saved=localStorage.getItem('beforeyoucite.lang');
+    if(saved==='en'||saved==='zh')return saved==='zh';
+  }catch{} // Storage may be disabled on local files.
+  return navigator.language.startsWith('zh');
+}
+let zh=report?.zh??preferredLanguage();
 const tr=(en,cn)=>zh?cn:en;
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nextFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
@@ -16,6 +23,7 @@ function words(){
   document.documentElement.lang=zh?'zh-CN':'en';
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
+    kicker:report?tr('LOCAL COPY','本地副本'):tr('FIGURES + STATISTICS','图片与统计初筛'),
     title:tr('Check figures and statistics','引用之前，核对图片与数字'),
     sub:tr('Find similar images, check reported p-values and inspect repeated decimal endings. Your files stay in this browser. No sign-in or upload.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。文件只在当前浏览器处理，无需登录或上传。'),
     hint:tr('Drop PDFs, images or data files here','拖入 PDF、图片或数据文件'),
@@ -27,6 +35,12 @@ function words(){
     foot:tr('Local screening · No uploads','本地初筛 · 文件不上传')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
+  document.title='BeforeYouCite · '+(report?tr('Review report','复核报告'):labels.title);
+  $('lang').lang=zh?'en':'zh-CN';
+  $('lang').setAttribute('aria-label',zh?'Switch to English':'切换为中文');
+  document.body.classList.toggle('report',!!report);
+  document.querySelector('.threshold').hidden=!images.length;
+  document.querySelector('.controls').hidden=!busy&&!docs.length;
   if(report) $('title').textContent=tr('Review report','复核报告');
   if(report) $('sub').textContent=tr('Local results, numeric excerpts and image previews.','本地检查结果、数字摘录与图片预览。');
   $('offline').hidden=$('drop').hidden=!!report;
@@ -38,6 +52,7 @@ function words(){
   $('clear').disabled=busy||!docs.length;
 }
 function reset(){
+  resetStatsView();
   docs=[]; images=[]; hits=[]; done.clear(); failure=''; saturated=demo=false; pixels=0;pageSize=10;
 }
 function readGray(ctx,w,h){
@@ -360,7 +375,9 @@ function draw(){
   if(failure==='engine')$('status').textContent=tr('Comparison failed. Try a smaller batch in a current desktop browser.','比对失败，请用新版桌面浏览器缩小批次重试。');
   else if(failure==='stopped')$('status').textContent=tr('Stopped. No results kept.','已停止，未保留结果。');
   else if(!docs.length)$('status').textContent=tr('PDF · JPEG · PNG · WebP · TXT · CSV · TSV   /   Each scan replaces the previous results.','PDF · JPEG · PNG · WebP · TXT · CSV · TSV　/　新一轮检查会替换当前结果。');
-  else $('status').textContent=(demo?tr('Synthetic demo · ','合成示例 · '):'')+docs.length+tr(' files · ',' 个文件 · ')+images.length+tr(' extracted images · ',' 张已提取图片 · ')+docs.filter(d=>!d.count&&!d.only).length+tr(' failed image extractions',' 个文件未提取到可用图片');
+  else $('status').textContent=(demo?tr('Synthetic demo · ','合成示例 · '):'')+(docs.every(d=>d.only)
+    ?tr('Statistics only · Images skipped','仅检查统计 · 已跳过图片')
+    :docs.length+tr(' files · ',' 个文件 · ')+images.length+tr(' extracted images · ',' 张已提取图片 · ')+docs.filter(d=>!d.count&&!d.only).length+tr(' failed image extractions',' 个文件未提取到可用图片'));
   if(!docs.length)return;
   results.innerHTML='<details '+((open??docs.some(d=>(!d.count&&!d.only)||d.errors||d.limit||d.stats?.limited||d.stats?.missed))?'open':'')+'><summary>'+tr('Coverage by file','逐份查看检查范围')+'</summary><div class="coverage">'+docs.map(coverage).join('')+'</div></details>';
   if(failure||!images.length)return;
@@ -382,7 +399,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.6.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.7.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
@@ -397,7 +414,11 @@ $('save').onclick=()=>{
 };
 $('stop').onclick=()=>{cancelled=true;runner?.();task?.destroy().catch(()=>{});};
 $('clear').onclick=()=>{$('paste').value='';reset();words();draw();};
-$('lang').onclick=()=>{zh=!zh;words();draw();};
+$('lang').onclick=()=>{
+  zh=!zh;
+  if(!report)try{localStorage.setItem('beforeyoucite.lang',zh?'zh':'en');}catch{}
+  words();draw();
+};
 $('slider').oninput=()=>{pageSize=10;draw();};
 $('reset').onclick=()=>{$('slider').value=92;draw();};
 $('demo').onclick=()=>start([],true);

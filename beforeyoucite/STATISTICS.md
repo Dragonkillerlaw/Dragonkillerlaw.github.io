@@ -1,8 +1,10 @@
-BeforeYouCite · Statistics in v0.6.0
+BeforeYouCite · Statistics in v0.7.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 
 Reading the results
+
+The six overview counts use different units. All files counts files with statistics enabled. Mismatches, method review and compatible results count inline expressions. The last two filters count table prompts and decimal groups. Use All files to see partial coverage warnings, other table relationships and decimal distributions. Unrecognized expressions have no automatic classification. A file without any recognized expressions is labeled separately. Version 0.7.0 changes the interface without changing the scoring rules.
 
 - In v0.6.0, method review is counted separately. A pending result has no classification and cannot trigger a significance-change label. Its reference values are unadjusted. Check the hypothesis, direction, exact test and correction in the paper.
 - For t, r and Z the reader computes both signed one-sided tails and the two-sided p. It uses local direction labels first and recognizes some earlier declarations such as “all tests were two-sided”. A prior mention of one-sided tests can supply a page reference. A different experiment on the same page may use a different method.

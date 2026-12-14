@@ -1,4 +1,4 @@
-BeforeYouCite developer notes · 0.6.0
+BeforeYouCite developer notes · 0.7.0
 
 [Open the app](https://dragonkillerlaw.github.io/beforeyoucite/) · [User guide / 中文指南](../README.md)
 

@@ -1,4 +1,4 @@
-BeforeYouCite · v0.6.0
+BeforeYouCite · v0.7.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -15,6 +15,9 @@ Getting started
 5. Mark reviewed pairs and export a portable, interactive HTML report before closing the page. To run without an internet connection, choose “Save offline app” and open that file locally.
 
 Statistics / 统计复核
+
+- v0.7.0 adds filters and filename search to the app and exported report. Switch between English and Chinese in the header. The app remembers the language locally when storage is available. Reports open in the language used at export. Filters only affect the view. An export always includes the full batch.
+- 点击概览数字可以只看数值不符、待核实方法、相容结果、表格提示或尾数集中。右上角可中英文切换，文件名和原文摘录保持原样。筛选不会删掉记录，导出仍包含整批结果。没有读到公式的文件请回到「所有文件」查看。
 
 - v0.6.0 compares two-sided and directional p-values for t, r and Z. Method questions are listed separately from numeric inconsistencies. A matching alternative alone does not identify the intended test.
 - 新版分别列出「数值不符」和「待核实方法」。单侧能解释原值时，请先核对论文方法、方向及多重比较校正。方法线索中的页码只供定位。待核实项仍需人工阅读。

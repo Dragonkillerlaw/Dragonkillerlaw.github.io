@@ -9,10 +9,10 @@
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.6.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.7.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
- <div><div class="eyebrow">FIGURES + STATISTICS</div>
+ <div><div class="eyebrow" id="kicker"></div>
  <h1 id="title"></h1><p id="sub"></p></div>
  <div id="drop">
  <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 14v-9h17l7 7v23h-5M29 5v8h7M5 16h23v26H5z"/><path d="M11 34l6-7 6 7m-6-7v12M10 21h12"/></svg>
@@ -38,6 +38,10 @@
 <progress hidden id="progress"></progress>
 <section id="statsPanel" hidden>
  <div class="bar"><h2 id="statsTitle"></h2><span id="statCount" role="status"></span></div>
+ <div id="statFilters"></div>
+ <div id="guide" role="status"></div>
+ <div class="bar tools"><input id="docSearch" type="search" autocomplete="off"><span id="shown" class="meta" aria-live="polite"></span><button id="expandFiles"></button></div>
+ <details id="statOptions"><summary id="statOptionsLabel"></summary>
  <div class="buttons settings">
  <label><span id="widthLabel"></span> <select id="width"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
  <label><span id="nLabel"></span> <input type="number" id="minN" min="2" max="50000" value="20"></label>
@@ -45,7 +49,7 @@
  <label><span id="distinctLabel"></span> <input type="number" id="minDistinct" value="3" min="1" max="50000"></label>
  <label>α <select id="alpha"><option>0.01</option><option selected>0.05</option><option>0.10</option></select></label>
  <button id="statsReset"></button></div>
- <p id="statNote"></p>
+ <p id="statNote"></p></details>
  <div id="statsOutput"></div>
 </section>
 <div id="results"></div>
