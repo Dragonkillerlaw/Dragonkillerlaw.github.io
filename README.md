@@ -1,4 +1,4 @@
-BeforeYouCite · v0.4.0
+BeforeYouCite · v0.5.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -16,11 +16,15 @@ Getting started
 
 Statistics / 统计复核
 
-- Select a decimal ending to see the printed numbers with page or line references. By default, a group needs at least 20 numbers and at least 20% sharing the last two digits to receive a prompt. Inspect all endings even below the threshold. These starting values have no calibrated error rate.
+- Select a decimal ending to see the printed numbers with page or line references. By default, a group needs at least 20 numbers and at least 20% sharing the last two digits across three or more distinct values to receive a prompt. Inspect all endings even below the threshold. These starting values have no calibrated error rate.
 - 默认按文件、小数位数和百分号分组，CSV / TSV 还按列分开。末尾可选 1–4 位，保留末尾零。例子中 3.72 与 3.720 分属不同精度。每个尾数可展开查看原数。阈值影响提示，不隐藏其他尾数。
-- PDF 按文字层提取，不做 OCR 或自动还原表格。不同页的数值可能来自不同变量，重复陈述、固定步长和取整也会造成集中。请把同一变量的数据粘贴到普通文本框单独检查，多列请选制表符或逗号分列。
+- 新版默认至少 3 个不同数值共享尾数才重点提示。调整「最少不同数值」至 1 可恢复旧版提示规则。固定数值仍会显示在分布中。
+- PDF 使用文字层，不做图像 OCR。可恢复部分数学字体、识别带 N 的 χ² 和科学计数法、尝试连接相邻页的统计量与 p 值。跨页或自由度修复请回原文核对。不同页的数值可能来自不同变量，重复陈述、固定步长和取整也会造成集中。请把同一变量的数据粘贴到普通文本框单独检查，多列请选制表符或逗号分列。
 - 统计复算支持 F(2, 57) = 3.00, p = .003 等表达式，也可直接粘贴 n = 20, M = 3.47 或 n = 30, 43.8% 复核整数总分或人数。只有在样本量正确、没有加权且每人一个整数评分时，才适用这项均值检查。百分比须使用实际分母。
+- 表格复核可核对人数、百分比、均值变化、不同分组下的总体均值和部分区间上下限。请确认分母、失访、分组及配对关系。只支持部分布局。粘贴带列名的 CSV 可用 count,n,percent,baseline,final,change 或 人数,样本量,百分比,初始,最终,差值。
 - 通过 α 选择显著性水平。数值不符时请核对单侧检验、多重比较校正和文字抽取错误。未能识别的表达式不会参与复算。尾数集中或数值不符都不能证明造假。
+
+[查看统计实测和局限](beforeyoucite/STATISTICS.md)
 
 图片使用提示
 

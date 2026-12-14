@@ -1,3 +1,4 @@
+import {scanTables} from './tables.mjs';
 // Survival probabilities via incomplete beta and gamma. Evaluate small tails directly.
 function logGamma(z){
   const c=[676.5203681218851,-1259.1392167224028,771.3234287776531,-176.6150291621406,
@@ -53,12 +54,59 @@ export function probability(kind,x,a,b){
 }
 const digits=s=>s.split('.')[1]?.length||0;
 const margin=s=>.5*10**-digits(s);
-const testRE=/(?<![\w.])(?:(F|t|r|χ\s*(?:²|\^?2)|chi[- ]?square[d]?)\s*\(\s*(\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?\)|(z))\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;，；]?\s*p\s*(<=|>=|[=<>≤≥])\s*(\d*\.\d+|\d+)(?![\w%]|\.\d|\s*[×x]\s*10)/gi;
+// Font subset codes vary between PDFs. Only use a glyph name from that font's Encoding.
+const mathGlyphs=new Map(Object.entries({
+  H11005:'=',H11002:'−',H11021:'<',H11022:'>',H9273:'χ',H11003:'×',H11006:'±',
+  equal:'=',minus:'−',less:'<',greater:'>',lessequal:'≤',greaterequal:'≥',chi:'χ',plusminus:'±'
+}));
+export function pdfText(items,fonts){
+  return items.map(item=>{
+    const str=item.str.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/g,c=>{
+      const font=fonts.get(item.fontName);
+      const glyph=font?.differences?.get?.(c.charCodeAt(0));
+      if(!glyph||(/^H\d/.test(glyph)&&!/GreekwithMathPi/i.test(font.name)))return c;
+      return mathGlyphs.get(glyph)??c;
+    });
+    return str+(item.hasEOL?'\n':'');
+  }).join('');
+}
+// Scientific notation keeps the printed mantissa for rounding. Accept a PDF superscript
+// flattened to 10-6, but never consume just the "10" of an unsupported exponent.
+const testRE=/(?<![\w.])(?:(F|t|r|[χΧx]\s*(?:²|\^?2)|chi[- ]?(?:square[d]?|2))\s*[(\[]\s*([\dlI]+(?:\.\d+)?)\s*(?:[,;，]\s*([\dlI]+(?:\.\d+)?))?\s*(?:[,;，]\s*N\s*=\s*\d+)?\s*[)\]]|(z))\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;，；]?\s*p\s*(<=|>=|[=<>≤≥])\s*(10\s*\^?\s*-\s*\d+|(?:\d*\.\d+|\d+)(?:\s*(?:e|[×x*]\s*10\s*\^?)\s*[+-]?\s*\d+)?)(?![\w%]|\.\d|\s*(?:[×x*]\s*10|\^|[⁻⁺]))/gi;
+function pNumber(token){
+  const v=token.replace(/\s/g,'').replace(/^10\^?-(\d+)$/,'1e-$1').replace(/[×x*]10\^?/i,'e');
+  const [mantissa,exponent]=v.toLowerCase().split('e');
+  return {v:Number(v),half:margin(mantissa)*10**Number(exponent||0)};
+}
+const pending=new WeakMap();
+function acrossPage(s,text,page){
+  const prev=pending.get(s);
+  pending.delete(s);
+  const end=text.slice(-155).match(/(?:^|[^\w])((?:(?:[Ftr]|[χx]2|χ²|chi[- ]?(?:square|2))\s*[(\[][^)\]\n]{1,60}[)\]]|z)\s*=\s*[+-]?\s*[\d.]+[,;，；]?)\s*$/i);
+  if(end)pending.set(s,{page,head:end[1]});
+  if(prev?.page!==page-1||s.rows.length>=2000)return;
+  // Skip page furniture or an intervening table. Only a standalone continuation
+  // at the beginning of a line can complete the last statistic on the previous page.
+  const start=text.slice(0,1800);
+  const cont=start.match(/^[ \t]*p\s*[=<>≤≥]/im);
+  if(!cont||/(?:\b[Ftr]\s*\([^)]{1,50}\)\s*=|\bz\s*=)/i.test(start.slice(0,cont.index)))return;
+  const joined=prev.head+' '+start.slice(cont.index,cont.index+120);
+  const m=joined.matchAll(testRE).next().value;
+  if(m&&m.index===0){
+    s.rows.push({...checkTest(m),loc:prev.page,endPage:page});
+    const v=s.values.at(-1);
+    if(v?.loc===prev.page&&prev.head.replace(/[,;，；]$/,'').endsWith(v.value))s.values.pop();
+  }
+}
 function checkTest(m){
   const [,symbol,df1,df2,z,value,op,p]=m;
   const kind=z?'Z':symbol.length>1?'χ²':symbol.toLowerCase()==='f'?'F':symbol.toLowerCase();
-  const a=+df1,b=+df2,x=+value.replace(/\s/g,''),reported=+p;
+  const repair=v=>v?Number(v.replace(/[lI]/g,'1')):NaN;
+  const a=repair(df1),b=repair(df2),x=+value.replace(/\s/g,'');
+  const {v:reported,half}=pNumber(p);
   const row={raw:m[0],kind,status:'unknown'};
+  if(/[lI]/.test((df1||'')+(df2||'')))row.repaired=[a,...(df2?[b]:[])];
+  if(!Number.isFinite(reported)||!Number.isFinite(half)||half===0)return row;
   if((!z&&(!(a>0)||a>1e6))||(kind==='F'?!(b>0)||b>1e6:!!df2)||
      reported>1||Math.abs(x)>1e8||(kind==='r'&&Math.abs(x)>1)||
      (['F','χ²'].includes(kind)&&x<0))return row;
@@ -70,9 +118,9 @@ function checkTest(m){
   Object.assign(row,{lo,hi,expected});
   const context=m.input.slice(Math.max(0,m.index-90),m.index+m[0].length+65);
   if(/one[- ]?(?:tail|side)|single[- ]tail|adjusted|corrected|permutation|bonferroni|单侧|单尾|校正|置换/i.test(context))return row;
-  const err=1e-12;
+  const err=Math.max(reported,lo)*2e-12;
   const less=['<','≤','<='].includes(op);
-  const ok=op==='='?lo<=reported+margin(p)+err&&hi>=reported-margin(p)-err:
+  const ok=op==='='?lo<=reported+half+err&&hi>=reported-half-err:
     less?(op==='<'?lo<reported:lo<=reported+err):(op==='>'?hi>reported:hi>=reported-err);
   row.status=ok?'ok':'mismatch';
   row.op=op;row.p=reported;
@@ -97,7 +145,7 @@ export function integerCheck(n,value,percent){
 const pairRE=/(?<!\w)n\s*=\s*(\d+)\s*[,;，；]\s*(?:(mean|M|均值|平均值)\s*[:=：]\s*)?([-+]?(?:\d*\.\d+|\d+))([ \t]*%)?(?!\w|\.\d)/gi;
 const decimalRE=/(?<![\w.])[-+]?\d*\.(\d+)(?!\w|\.\d)([ \t]*%)?/g;
 export function newStats(){
-  return {rows:[],values:[],pages:0,missed:0,limited:false};
+  return {rows:[],tables:[],values:[],pages:0,missed:0,limited:false};
 }
 function collect(s,raw,loc,column=0){
   for(const m of raw.matchAll(decimalRE)){
@@ -116,10 +164,14 @@ function fields(line,delimiter){
   return quoted?[]:cells;
 }
 export function scanText(s,input,page=0,format='text'){
-  const text=input.replace(/[−–]/g,'-').replace(/％/g,'%').replace(/\r\n?/g,'\n');
+  const text=input.replace(/[−–﹣]/g,'-').replace(/[％＝＜＞，（）]/g,x=>String.fromCharCode(x.charCodeAt(0)-65248))
+    .replace(/(?:10)[⁻⁺][⁰¹²³⁴⁵⁶⁷⁸⁹]+/g,x=>'10^'+(x[2]==='⁻'?'-':'+')+[...x.slice(3)].map(c=>'⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)).join(''))
+    .replace(/\r\n?/g,'\n');
   if(!text.trim()){s.missed++;return;}
   s.pages++;
   if(s.limited)return;
+  if(page)acrossPage(s,text,page);
+  scanTables(s,text,page,format,fields);
   let index=0,line=1;
   function location(i){
     if(page)return page;
@@ -153,7 +205,7 @@ export function scanText(s,input,page=0,format='text'){
     for(let i=0;i<lines.length&&!s.limited;i++)collect(s,lines[i],page||i+1);
   }
 }
-export function suffixGroups(s,width=2,minN=20,share=20){
+export function suffixGroups(s,width=2,minN=20,share=20,minDistinct=3){
   const groups=new Map();
   for(const item of s.values){
     const {fraction,column,percent}=item,precision=fraction.length;
@@ -166,8 +218,13 @@ export function suffixGroups(s,width=2,minN=20,share=20){
   }
   for(const g of groups.values()){
     g.bins=[...g.bins.values()].sort((a,b)=>b.items.length-a.items.length||a.tail.localeCompare(b.tail));
-    for(const bin of g.bins)bin.flag=g.n>=minN&&bin.items.length>=2&&100*bin.items.length>=share*g.n;
-    g.flag=g.bins[0].flag;
+    for(const bin of g.bins){
+      const numbers=new Set(bin.items.map(x=>Number.parseFloat(x.value)));
+      bin.distinct=numbers.size;
+      bin.concentrated=g.n>=minN&&bin.items.length>=2&&100*bin.items.length>=share*g.n;
+      bin.flag=bin.concentrated&&bin.distinct>=minDistinct;
+    }
+    g.flag=g.bins.some(bin=>bin.flag);
   }
   return [...groups.values()].sort((a,b)=>Number(b.flag)-Number(a.flag)||b.n-a.n);
 }

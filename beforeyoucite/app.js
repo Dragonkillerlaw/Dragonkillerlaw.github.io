@@ -117,7 +117,7 @@ async function extract(file,doc){
   }
   const lib=await loadPDF(), ops=lib.OPS;
   task=lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),useWasm:false,
-    useSystemFonts:false,isEvalSupported:false,disableFontFace:true,maxImageSize:20000000,
+    useSystemFonts:false,fontExtraProperties:true,isEvalSupported:false,disableFontFace:true,maxImageSize:20000000,
     disableAutoFetch:true,stopAtErrors:true});
   try{
     const book=await task.promise;
@@ -126,13 +126,22 @@ async function extract(file,doc){
       let pg;
       try{
         pg=await book.getPage(page);
+        let operators;
+        const opsForPage=()=>operators??=pg.getOperatorList({annotationMode:lib.AnnotationMode.DISABLE});
         try{
           const {items}=await pg.getTextContent();
-          const content=items.map(x=>x.str+(x.hasEOL?'\n':'')).join('');
-          scanText(doc.stats,content,page);
+          const fonts=new Map();
+          const missing=items.filter(x=>/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(x.str));
+          if(missing.length){
+            try{
+              await opsForPage();
+              for(const {fontName} of missing)if(pg.commonObjs.has(fontName))fonts.set(fontName,pg.commonObjs.get(fontName));
+            }catch{doc.errors++;}
+          }
+          scanText(doc.stats,pdfText(items,fonts),page);
         }catch{doc.stats.missed++;}
         if(doc.limit||doc.only)continue;
-        const {fnArray:fn,argsArray:args}=await pg.getOperatorList({annotationMode:lib.AnnotationMode.DISABLE});
+        const {fnArray:fn,argsArray:args}=await opsForPage();
         for(let k=0;k<fn.length&&!cancelled&&!doc.limit;k++){
           if(fn[k]!==ops.paintImageXObject && fn[k]!==ops.paintInlineImageXObject && fn[k]!==ops.paintImageXObjectRepeat)continue;
           try{
@@ -235,7 +244,7 @@ function coverage(d){
   const parts=d.only?[]:[d.count+tr(' images',' 张图片')];
   if(d.stats){
     if(d.pdf)parts.push(d.stats.pages+tr(' pages with text',' 页有文字'),d.stats.missed+tr(' pages missing text',' 页无可用文字'));
-    parts.push(d.stats.rows.length+tr(' checks',' 条复算'),d.stats.values.length+tr(' decimals',' 个小数'));
+    parts.push(d.stats.rows.length+tr(' checks',' 条复算'),d.stats.tables.length+tr(' table checks',' 项表格核查'),d.stats.values.length+tr(' decimals',' 个小数'));
     if(d.stats.limited)parts.push(tr('statistics truncated','统计已截断'));
   }
   if(d.panels!=null)parts.push(d.panels+tr(' panel regions',' 个分图区域'));
@@ -373,7 +382,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.4.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.5.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],

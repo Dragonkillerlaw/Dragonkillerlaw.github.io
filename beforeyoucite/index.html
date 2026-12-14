@@ -100,7 +100,7 @@ mark{background:#f9dfb6;color:#66320c}
 </style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.4.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.5.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
  <div><div class="eyebrow">FIGURES + STATISTICS</div>
@@ -133,6 +133,7 @@ mark{background:#f9dfb6;color:#66320c}
  <label><span id="widthLabel"></span> <select id="width"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
  <label><span id="nLabel"></span> <input type="number" id="minN" min="2" max="50000" value="20"></label>
  <label><span id="shareLabel"></span> <input type="number" id="share" min="1" max="100" value="20"> %</label>
+ <label><span id="distinctLabel"></span> <input type="number" id="minDistinct" value="3" min="1" max="50000"></label>
  <label>α <select id="alpha"><option>0.01</option><option selected>0.05</option><option>0.10</option></select></label>
  <button id="statsReset"></button></div>
  <p id="statNote"></p>
@@ -820,6 +821,195 @@ let docs=[],images=[],hits=[],done=new Set(),busy=false,demo=false,saturated=fal
 let cancelled=false,runner,task,failure='',pageSize=10;
 const LIMIT=250, PIXELS=45000000;
 let pixels=0;
+// Compact evidence is saved with the report. Parsing state stays local to this document.
+const tableState=new WeakMap();
+const tableNum=/^[-+]?(?:\d*\.)?\d+$/;
+const countNum=x=>/^\d+$/.test(x)&&+x>0&&+x<=1e8;
+const rounding=x=>0.5*10**-(x.split('.')[1]?.length||0);
+const showNum=x=>String(+x.toPrecision(8));
+const meanCells=/([-+]?(?:\d*\.)?\d+)\s*±\s*(?:\d*\.)?\d+/g;
+const countCells=/(?<![\d./])(\d+)\s*\(\s*(\d*\.\d+|\d+)\s*(%?)\s*\)/g;
+const beginTable=/^(?:table\s*[sS]?\d+[.:\s]|table\s*[sS]?\d+$|表\s*\d+)/i;
+
+function record(s,kind,loc,raw,formula,bad,ref=0){
+  if(s.tables.length>=2500){s.tablesLimited=true;return;}
+  s.tables.push({kind,loc,raw:raw.slice(0,280),formula,bad,ref});
+}
+function proportion(s,loc,raw,x,n,p,kind='ratio',ref=0){
+  if(!countNum(String(n))||!Number.isSafeInteger(+x)||+x<0||!tableNum.test(p)||+p<0||+p>100)return;
+  const val=100*x/n;
+  // A denominator recovered from a different table is only an upper bound.
+  // Attrition can increase a proportion but cannot make it smaller.
+  if(kind==='bound'&&val<+p-rounding(p))return;
+  record(s,kind,loc,raw,x+' / '+n+' × 100 = '+showNum(val)+'% ↔ '+p+'%',
+    Math.abs(val-p)>rounding(p)+1e-9||+x>n,ref);
+}
+function difference(s,loc,raw,start,end,delta,col='',ref=0){
+  if(![start,end,delta].every(x=>tableNum.test(x)&&Number.isFinite(+x)))return;
+  const change=end-start;
+  record(s,'change',loc,raw,col+end+' − ('+start+') = '+showNum(change)+' ↔ '+delta,
+    Math.abs(change-delta)>rounding(start)+rounding(end)+rounding(delta)+1e-9,ref);
+}
+function bounds(s,loc,raw,lo,hi){
+  if(!tableNum.test(lo)||!tableNum.test(hi))return;
+  record(s,'ci',loc,raw,'CI  ['+lo+', '+hi+']',+lo>+hi);
+}
+function sheet(s,lines,delimiter,fields){
+  const heads=fields(lines[0],delimiter).map(x=>x.trim().toLowerCase().replace(/[\s_()-]+/g,''));
+  const col=(...names)=>heads.findIndex(x=>names.includes(x));
+  const n=col('n','total','samplesize','denominator','总人数','样本量','分母');
+  const x=col('count','events','cases','人数','例数','分子');
+  const p=col('%','percent','percentage','百分比','比例','比例%');
+  const a=col('baseline','initial','before','pre','初始均值','基线','初始');
+  const b=col('final','after','post','followup','最终均值','最终','随访');
+  const c=col('change','delta','difference','diff','变化','差值','变化值');
+  const l=col('lower','cilower','下限'),u=col('upper','ciupper','上限');
+  for(let i=1;i<lines.length&&!s.tablesLimited;i++){
+    const cells=fields(lines[i],delimiter).map(x=>x.trim());
+    if(cells.length!==heads.length)continue;
+    if(n>=0&&x>=0&&p>=0&&/^\d+$/.test(cells[x]))
+      proportion(s,i+1,heads[x]+' / '+heads[n],cells[x],cells[n],cells[p].replace(/%$/,'').trim());
+    if(a>=0&&b>=0&&c>=0)difference(s,i+1,[heads[a],heads[b],heads[c]].join(' · '),cells[a],cells[b],cells[c]);
+    if(l>=0&&u>=0)bounds(s,i+1,'CI',cells[l],cells[u]);
+  }
+}
+function samples(line){
+  const matches=[...line.matchAll(/\bn\s*(?:=|¼|:)\s*(\d{1,3}(?:[ ,]\d{3})+|\d+)\s*(?=[),;\s]|$)/gi)];
+  const sizes=matches.map(m=>+m[1].replace(/[ ,]/g,''));
+  if(!sizes.length&&/^(?:number of (?:patients|participants|subjects|cases)|sample sizes?|样本量|人数)\s+\d+(?:\s+\d+)*$/i.test(line))
+    sizes.push(...line.match(/\d+/g).map(Number));
+  if(!sizes.length||sizes.length>30||sizes.some(n=>!countNum(String(n))))return;
+  return {sizes,labels:matches.map(m=>line.slice(0,m.index).trim().replace(/\($/,'').trim().split(/\s+/).pop().toLowerCase())};
+}
+function analyzeCounts(s,lines,page,state){
+  let header,percent=false;
+  const pending=[];
+  for(const [idx,line] of lines.entries()){
+    const loc=page||idx+1;
+    if(s.tablesLimited)break;
+    if(beginTable.test(line)){header=null;percent=false;}
+    if(/^(?:percentage|proportion)s?\b|\(\s*%\s*\)|百分比/i.test(line))percent=true;
+    const head=samples(line);
+    if(head&&(head.sizes.length>=2||/^.{0,32}[(]?n\s*=\s*\d+\s*\)?$/i.test(line))){
+      if(header&&!header.bound&&!header.rows.length&&head.sizes.length===1&&
+          idx-header.idx<=3&&header.sizes.length<30){
+        header.sizes.push(head.sizes[0]);header.idx=idx;continue;
+      }
+      header={...head,loc,idx,rows:[],bound:false};
+      pending.push(header);
+      if(head.labels.length>=2&&new Set(head.labels).size===head.labels.length){
+        head.labels.forEach((label,j)=>{
+          if(label.length<3||!/^\p{L}[\p{L}\d®-]+$/u.test(label))return;
+          state.labels.set(label,{n:head.sizes[j],loc});
+        });
+      }
+      continue;
+    }
+    if(percent&&state.labels.size&&line.length<160){
+      const names=line.toLowerCase().split(/\s+/);
+      if(names.length>=2&&names.every(n=>state.labels.has(n))){
+        const refs=names.map(n=>state.labels.get(n));
+        if(refs.every(r=>r.loc===refs[0].loc)){
+          header={sizes:refs.map(r=>r.n),loc:refs[0].loc,idx,rows:[],bound:true};
+          pending.push(header);continue;
+        }
+      }
+    }
+    for(const m of line.matchAll(/(?<![\d./])(\d+)\s*\/\s*(\d+)\s*\(\s*(\d*\.?\d+)\s*%\s*\)/g))
+      proportion(s,loc,line,m[1],m[2],m[3]);
+    if(!header||idx-header.idx>100||line.length>550||!line.includes('(')||line.includes('±'))continue;
+    const cells=[...line.matchAll(countCells)];
+    if(cells.length!==header.sizes.length||!(percent||cells.every(c=>c[3])))continue;
+    if(/mean|std\.?|standard deviation|均值|\bSD\b/i.test(line))continue;
+    header.rows.push({cells,loc,line});
+  }
+  for(const h of pending){
+    const valid=h.sizes.map((n,j)=>h.rows.reduce((v,r)=>{
+      const [,x,p]=r.cells[j];
+      return v+(+x>0&&Math.abs(100*x/n-p)<=rounding(p)+1e-9?1:0);
+    },0));
+    for(const r of h.rows){
+      r.cells.forEach(([,x,p,mark],j)=>{
+        if(h.bound?valid[j]<3:!mark&&!valid[j]&&!/n\s*\(\s*%\s*\)/i.test(r.line))return;
+        proportion(s,r.loc,r.line,x,h.sizes[j],p,h.bound?'bound':'header',h.loc);
+      });
+    }
+  }
+}
+
+function analyzeMeans(s,lines,page,state){
+  let head=null,ci=false,section=0;
+  const phaseRows=new Map();
+  for(let i=0;i<lines.length&&!s.tablesLimited;i++){
+    const line=lines[i].replace(/(\d),(?=\d{3}(?:\.\d+)?\s*±)/g,'$1'),loc=page||i+1;
+    if(beginTable.test(line)){head=null;ci=false;section++;phaseRows.clear();}
+    if(/^(?:Lower\s+Upper|下限\s+上限)$/i.test(line)&&
+       /(?:\bCI\b|confidence interval|置信区间)/i.test(lines.slice(Math.max(0,i-10),i).join(' ')))ci=true;
+    const h=samples(line);
+    if(h?.sizes.length>=2)head={...h,loc,i};
+    if(!line.includes('±'))continue;
+    const cells=[...line.matchAll(meanCells)];
+    if(!cells.length)continue;
+    if(ci&&cells.length===2){
+      const last=cells[1];
+      const tail=line.slice(last.index+last[0].length).trim().split(/\s+/);
+      if(tail.length===4&&tableNum.test(tail[0]))bounds(s,loc,line,tail[1],tail[2]);
+    }
+    const label=line.slice(0,cells[0].index).trim();
+    const phase=label.match(/^(.*?)\s+(baseline|initial|final|change|基线|最终|变化)$/i);
+    if(phase){
+      const variable=phase[1].toLowerCase(),key=phase[2].toLowerCase();
+      const values=cells.map(m=>m[1]);
+      // A PDF cell may also have a second line for a median and interquartile range.
+      if(head&&values.length===1){
+        for(let j=i+1;j<Math.min(i+head.sizes.length*3,lines.length)&&values.length<head.sizes.length;j++){
+          const rest=lines[j];
+          if(/^[+-]?\d*\.?\d+\s*\(/.test(rest)||!rest)continue;
+          if(!/^[+-]?\d*\.?\d+\s*±/.test(rest))break;
+          values.push(...[...rest.matchAll(meanCells)].map(m=>m[1]));
+        }
+      }
+      if(head&&values.length!==head.sizes.length)continue;
+      if(!phaseRows.has(variable))phaseRows.set(variable,{});
+      const a=phaseRows.get(variable);
+      if(['baseline','initial','基线'].includes(key))a.start={values,loc};
+      else if(['final','最终'].includes(key))a.end=values;
+      else if(a.start&&a.end&&a.start.values.length===values.length&&a.end.length===values.length){
+        values.forEach((v,j)=>difference(s,loc,phase[1],a.start.values[j],a.end[j],v,'#'+(j+1)+'  ',a.start.loc));
+        phaseRows.delete(variable);
+      }
+    }else if(head&&i-head.i<80&&cells.length===head.sizes.length&&label.length>=3&&label.length<=110){
+      // Compare alternative partitions only for equal totals and repeated variable labels.
+      const total=head.sizes.reduce((a,b)=>a+b);
+      const mean=cells.reduce((v,m,j)=>v+head.sizes[j]*Number(m[1]),0)/total;
+      const error=cells.reduce((v,m,j)=>v+head.sizes[j]*rounding(m[1]),0)/total;
+      const key=total+'|'+label.toLowerCase();
+      const prior=state.means.get(key);
+      const part=head.sizes.join('/');
+      if(prior&&prior.part!==part&&(prior.page!==page||section!==prior.section)&&page-prior.page<=2){
+        record(s,'partition',loc,label+' · '+prior.data+' ↔ '+cells.map(c=>c[1]).join(' / '),
+          'N = '+total+' · '+prior.part+' → '+showNum(prior.mean)+' ↔ '+part+' → '+showNum(mean),
+          Math.abs(mean-prior.mean)>error+prior.error+1e-9,prior.loc);
+      }
+      if(state.means.size<1500)state.means.set(key,{loc,mean,error,part,page,section,data:cells.map(c=>c[1]).join(' / ')});
+    }
+  }
+}
+function scanTables(s,text,page,format,fields){
+  if(s.tablesLimited)return;
+  if(!tableState.has(s))tableState.set(s,{labels:new Map(),means:new Map()});
+  const state=tableState.get(s);
+  const lines=text.split('\n');
+  if(format==='csv'||format==='tsv'){
+    sheet(s,lines,format==='csv'?',':'\t',fields);
+    return;
+  }
+  const clean=lines.map(l=>l.trim().replace(/([+-])\s+(?=\d)/g,'$1').replace(/[ \t]+/g,' '));
+  analyzeCounts(s,clean,page,state);
+  if(text.includes('±'))analyzeMeans(s,clean,page,state);
+}
+
+
 // Survival probabilities via incomplete beta and gamma. Evaluate small tails directly.
 function logGamma(z){
   const c=[676.5203681218851,-1259.1392167224028,771.3234287776531,-176.6150291621406,
@@ -875,12 +1065,59 @@ function probability(kind,x,a,b){
 }
 const digits=s=>s.split('.')[1]?.length||0;
 const margin=s=>.5*10**-digits(s);
-const testRE=/(?<![\w.])(?:(F|t|r|χ\s*(?:²|\^?2)|chi[- ]?square[d]?)\s*\(\s*(\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?\)|(z))\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;，；]?\s*p\s*(<=|>=|[=<>≤≥])\s*(\d*\.\d+|\d+)(?![\w%]|\.\d|\s*[×x]\s*10)/gi;
+// Font subset codes vary between PDFs. Only use a glyph name from that font's Encoding.
+const mathGlyphs=new Map(Object.entries({
+  H11005:'=',H11002:'−',H11021:'<',H11022:'>',H9273:'χ',H11003:'×',H11006:'±',
+  equal:'=',minus:'−',less:'<',greater:'>',lessequal:'≤',greaterequal:'≥',chi:'χ',plusminus:'±'
+}));
+function pdfText(items,fonts){
+  return items.map(item=>{
+    const str=item.str.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/g,c=>{
+      const font=fonts.get(item.fontName);
+      const glyph=font?.differences?.get?.(c.charCodeAt(0));
+      if(!glyph||(/^H\d/.test(glyph)&&!/GreekwithMathPi/i.test(font.name)))return c;
+      return mathGlyphs.get(glyph)??c;
+    });
+    return str+(item.hasEOL?'\n':'');
+  }).join('');
+}
+// Scientific notation keeps the printed mantissa for rounding. Accept a PDF superscript
+// flattened to 10-6, but never consume just the "10" of an unsupported exponent.
+const testRE=/(?<![\w.])(?:(F|t|r|[χΧx]\s*(?:²|\^?2)|chi[- ]?(?:square[d]?|2))\s*[(\[]\s*([\dlI]+(?:\.\d+)?)\s*(?:[,;，]\s*([\dlI]+(?:\.\d+)?))?\s*(?:[,;，]\s*N\s*=\s*\d+)?\s*[)\]]|(z))\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;，；]?\s*p\s*(<=|>=|[=<>≤≥])\s*(10\s*\^?\s*-\s*\d+|(?:\d*\.\d+|\d+)(?:\s*(?:e|[×x*]\s*10\s*\^?)\s*[+-]?\s*\d+)?)(?![\w%]|\.\d|\s*(?:[×x*]\s*10|\^|[⁻⁺]))/gi;
+function pNumber(token){
+  const v=token.replace(/\s/g,'').replace(/^10\^?-(\d+)$/,'1e-$1').replace(/[×x*]10\^?/i,'e');
+  const [mantissa,exponent]=v.toLowerCase().split('e');
+  return {v:Number(v),half:margin(mantissa)*10**Number(exponent||0)};
+}
+const pending=new WeakMap();
+function acrossPage(s,text,page){
+  const prev=pending.get(s);
+  pending.delete(s);
+  const end=text.slice(-155).match(/(?:^|[^\w])((?:(?:[Ftr]|[χx]2|χ²|chi[- ]?(?:square|2))\s*[(\[][^)\]\n]{1,60}[)\]]|z)\s*=\s*[+-]?\s*[\d.]+[,;，；]?)\s*$/i);
+  if(end)pending.set(s,{page,head:end[1]});
+  if(prev?.page!==page-1||s.rows.length>=2000)return;
+  // Skip page furniture or an intervening table. Only a standalone continuation
+  // at the beginning of a line can complete the last statistic on the previous page.
+  const start=text.slice(0,1800);
+  const cont=start.match(/^[ \t]*p\s*[=<>≤≥]/im);
+  if(!cont||/(?:\b[Ftr]\s*\([^)]{1,50}\)\s*=|\bz\s*=)/i.test(start.slice(0,cont.index)))return;
+  const joined=prev.head+' '+start.slice(cont.index,cont.index+120);
+  const m=joined.matchAll(testRE).next().value;
+  if(m&&m.index===0){
+    s.rows.push({...checkTest(m),loc:prev.page,endPage:page});
+    const v=s.values.at(-1);
+    if(v?.loc===prev.page&&prev.head.replace(/[,;，；]$/,'').endsWith(v.value))s.values.pop();
+  }
+}
 function checkTest(m){
   const [,symbol,df1,df2,z,value,op,p]=m;
   const kind=z?'Z':symbol.length>1?'χ²':symbol.toLowerCase()==='f'?'F':symbol.toLowerCase();
-  const a=+df1,b=+df2,x=+value.replace(/\s/g,''),reported=+p;
+  const repair=v=>v?Number(v.replace(/[lI]/g,'1')):NaN;
+  const a=repair(df1),b=repair(df2),x=+value.replace(/\s/g,'');
+  const {v:reported,half}=pNumber(p);
   const row={raw:m[0],kind,status:'unknown'};
+  if(/[lI]/.test((df1||'')+(df2||'')))row.repaired=[a,...(df2?[b]:[])];
+  if(!Number.isFinite(reported)||!Number.isFinite(half)||half===0)return row;
   if((!z&&(!(a>0)||a>1e6))||(kind==='F'?!(b>0)||b>1e6:!!df2)||
      reported>1||Math.abs(x)>1e8||(kind==='r'&&Math.abs(x)>1)||
      (['F','χ²'].includes(kind)&&x<0))return row;
@@ -892,9 +1129,9 @@ function checkTest(m){
   Object.assign(row,{lo,hi,expected});
   const context=m.input.slice(Math.max(0,m.index-90),m.index+m[0].length+65);
   if(/one[- ]?(?:tail|side)|single[- ]tail|adjusted|corrected|permutation|bonferroni|单侧|单尾|校正|置换/i.test(context))return row;
-  const err=1e-12;
+  const err=Math.max(reported,lo)*2e-12;
   const less=['<','≤','<='].includes(op);
-  const ok=op==='='?lo<=reported+margin(p)+err&&hi>=reported-margin(p)-err:
+  const ok=op==='='?lo<=reported+half+err&&hi>=reported-half-err:
     less?(op==='<'?lo<reported:lo<=reported+err):(op==='>'?hi>reported:hi>=reported-err);
   row.status=ok?'ok':'mismatch';
   row.op=op;row.p=reported;
@@ -919,7 +1156,7 @@ function integerCheck(n,value,percent){
 const pairRE=/(?<!\w)n\s*=\s*(\d+)\s*[,;，；]\s*(?:(mean|M|均值|平均值)\s*[:=：]\s*)?([-+]?(?:\d*\.\d+|\d+))([ \t]*%)?(?!\w|\.\d)/gi;
 const decimalRE=/(?<![\w.])[-+]?\d*\.(\d+)(?!\w|\.\d)([ \t]*%)?/g;
 function newStats(){
-  return {rows:[],values:[],pages:0,missed:0,limited:false};
+  return {rows:[],tables:[],values:[],pages:0,missed:0,limited:false};
 }
 function collect(s,raw,loc,column=0){
   for(const m of raw.matchAll(decimalRE)){
@@ -938,10 +1175,14 @@ function fields(line,delimiter){
   return quoted?[]:cells;
 }
 function scanText(s,input,page=0,format='text'){
-  const text=input.replace(/[−–]/g,'-').replace(/％/g,'%').replace(/\r\n?/g,'\n');
+  const text=input.replace(/[−–﹣]/g,'-').replace(/[％＝＜＞，（）]/g,x=>String.fromCharCode(x.charCodeAt(0)-65248))
+    .replace(/(?:10)[⁻⁺][⁰¹²³⁴⁵⁶⁷⁸⁹]+/g,x=>'10^'+(x[2]==='⁻'?'-':'+')+[...x.slice(3)].map(c=>'⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)).join(''))
+    .replace(/\r\n?/g,'\n');
   if(!text.trim()){s.missed++;return;}
   s.pages++;
   if(s.limited)return;
+  if(page)acrossPage(s,text,page);
+  scanTables(s,text,page,format,fields);
   let index=0,line=1;
   function location(i){
     if(page)return page;
@@ -975,7 +1216,7 @@ function scanText(s,input,page=0,format='text'){
     for(let i=0;i<lines.length&&!s.limited;i++)collect(s,lines[i],page||i+1);
   }
 }
-function suffixGroups(s,width=2,minN=20,share=20){
+function suffixGroups(s,width=2,minN=20,share=20,minDistinct=3){
   const groups=new Map();
   for(const item of s.values){
     const {fraction,column,percent}=item,precision=fraction.length;
@@ -988,13 +1229,18 @@ function suffixGroups(s,width=2,minN=20,share=20){
   }
   for(const g of groups.values()){
     g.bins=[...g.bins.values()].sort((a,b)=>b.items.length-a.items.length||a.tail.localeCompare(b.tail));
-    for(const bin of g.bins)bin.flag=g.n>=minN&&bin.items.length>=2&&100*bin.items.length>=share*g.n;
-    g.flag=g.bins[0].flag;
+    for(const bin of g.bins){
+      const numbers=new Set(bin.items.map(x=>Number.parseFloat(x.value)));
+      bin.distinct=numbers.size;
+      bin.concentrated=g.n>=minN&&bin.items.length>=2&&100*bin.items.length>=share*g.n;
+      bin.flag=bin.concentrated&&bin.distinct>=minDistinct;
+    }
+    g.flag=g.bins.some(bin=>bin.flag);
   }
   return [...groups.values()].sort((a,b)=>Number(b.flag)-Number(a.flag)||b.n-a.n);
 }
 
-const defaults={width:2,minN:20,share:20,alpha:.05};
+const defaults={width:2,minN:20,share:20,minDistinct:3,alpha:.05};
 function statSettings(){
   return Object.fromEntries(Object.entries(defaults).map(([id,fallback])=>{
     const el=$(id);
@@ -1013,9 +1259,9 @@ function statsWords(){
     runText:tr('Check pasted text','检查粘贴内容'),tryStats:tr('Try 100 numbers ending in .72','试用 100 个 .72 尾数'),
     pasteNote:tr('Use a decimal point. For a spreadsheet choose tab-separated columns. Each run replaces all results.','用小数点表示小数。从电子表格复制多列时请选择制表符分列。每次检查会替换当前结果。'),
     statsTitle:tr('Statistics','统计复核'),widthLabel:tr('Last digits','末尾位数'),nLabel:tr('Min. group size','最少样本数'),
-    shareLabel:tr('Flag at','提示占比 ≥'),statsReset:tr('Reset settings','恢复默认值'),
-    statNote:tr('Grouped by file, precision, % and CSV/TSV column. PDF text can mix unrelated numbers. Check one column at a time. Rounding or fixed increments can produce clusters. Reports include the extracted numbers and matched text.',
-      '按文件、小数位数、百分号和 CSV / TSV 列分组。PDF 可能混入无关数字，建议粘贴单列复查。取整、固定步长也会造成集中。报告会保存提取的数字和匹配的文字。')
+    distinctLabel:tr('Min. distinct values','最少不同数值'),shareLabel:tr('Flag at','提示占比 ≥'),statsReset:tr('Reset settings','恢复默认值'),
+    statNote:tr('Grouped by file, precision, % and CSV/TSV column. Repeated constants stay visible below the distinct-value cutoff. PDF text can mix unrelated numbers. Check one column at a time. Rounding or fixed increments can produce clusters. Reports include the extracted numbers and matched text.',
+      '按文件、小数位数、百分号和 CSV / TSV 列分组。未达到不同数值门槛的重复常数仍可展开查看。PDF 可能混入无关数字，建议粘贴单列复查。取整、固定步长也会造成集中。报告会保存提取的数字和匹配的文字。')
   };
   for(const [id,label] of Object.entries(labels))$(id).textContent=label;
   $('paste').placeholder='1.72\n2.72\n3.72\nF(2, 57) = 3.00, p = .003\nn = 20, M = 3.47\nn = 30, 43.8%';
@@ -1034,6 +1280,7 @@ function addText(name,text,format='text'){
 }
 function statsDemo(){
   addText('Sample-72.txt',tailSample());
+  addText('Sample-table.csv','count,n,percent,baseline,final,change\n12,40,25%,11.20,14.50,4.30\n20,40,50%,2,6,4','csv');
   addText('Sample-tests.txt','F(2, 57) = 3.00, p = .003\nt(10) = 2.228, p = .050\nn = 20, M = 3.47\nn = 30, 43.8%');
 }
 function checkPaste(sample){
@@ -1078,12 +1325,11 @@ function drawGroup(parent,doc,g){
     node('span',bar,tail,'tail');
     const track=node('span',bar,'','track');
     node('span',track).style.width=share+'%';
-    node('span',bar,n+' / '+g.n+' · '+fmt(share)+'%'+(bin.flag?tr(' · Review',' · 建议复核'):''),bin.flag?'issue':'');
+    node('span',bar,n+' / '+g.n+' · '+fmt(share)+'%'+(bin.flag?tr(' · Review',' · 建议复核'):bin.concentrated?tr(' · Few distinct values',' · 数值种类少'):''),bin.flag?'issue':'');
     details.ontoggle=()=>{
       if(!details.open||details.childElementCount>1)return;
       const values=node('div',details,'','values');
-      const distinct=new Set(bin.items.map(x=>x.value)).size;
-      node('p',values,distinct+tr(' distinct printed values',' 种不同的原始写法'));
+      node('p',values,bin.distinct+tr(' distinct values',' 个不同数值'));
       batch(values,bin.items,item=>{
         const el=node('span',values,where(doc,item.loc)+'  ·  '+item.value,'number');
         const start=item.value.lastIndexOf(bin.tail);
@@ -1094,13 +1340,35 @@ function drawGroup(parent,doc,g){
     };
   },8);
 }
+function drawTables(parent,doc,s){
+  const labels={ratio:tr('Count / N','人数与分母'),header:tr('Column N','列分母'),bound:tr('Check group size','核实跨表分母'),
+    change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序')};
+  const bad=s.tables.filter(x=>x.bad),ok=s.tables.filter(x=>!x.bad);
+  if(!s.tables.length)return;
+  node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+' / '+s.tables.length+tr(' to review',' 条待核对'));
+  node('p',parent,tr('Verify the column, denominator, missing data and matched groups. A group size from an earlier header is an assumed upper bound. Mean comparisons assume the same people. Only recognized layouts are checked.',
+    '请核对列顺序、有效分母和缺失值。跨表分母只作人数上限，均值比较假定样本相同。仅检查识别到的表格关系。'));
+  function item(target,x){
+    const row=node('div',target,'','checkRow tableCheck');
+    node('span',row,where(doc,x.loc)+' · '+labels[x.kind]+(x.ref&&x.ref!==x.loc?tr(' · see ',' · 对照 ')+where(doc,x.ref):''),x.bad?'issue':'meta');
+    node('div',row,x.raw,'meta');node('div',row,x.formula,'excerpt');
+  }
+  batch(parent,bad,x=>item(parent,x),6);
+  if(ok.length){
+    const details=node('details',parent);
+    node('summary',details,tr('Compatible under assumptions','在上述假设下相容')+' · '+ok.length);
+    details.ontoggle=()=>{if(details.open&&details.childElementCount===1)batch(details,ok,x=>item(details,x));};
+  }
+}
 function showTest(parent,doc,row,alpha){
   const state=statusAt(row,alpha);
   const label={unknown:tr('Check method','核实方法'),changed:tr('Significance changes','显著性改变'),
     mismatch:tr('Recheck','建议复核'),ok:tr('Compatible','数值相容')}[state];
   const div=node('div',parent,'','checkRow');
-  node('span',div,where(doc,row.loc)+' · '+row.kind+' · '+label,state==='ok'?'meta':'issue');
+  node('span',div,where(doc,row.loc)+(row.endPage?'–'+row.endPage:'')+' · '+row.kind+' · '+label,state==='ok'?'meta':'issue');
   node('div',div,row.raw,'excerpt');
+  if(row.repaired)node('div',div,tr('Interpreted df as ','自由度按以下数字复算 ')+row.repaired.join(', '),'meta');
+  if(row.endPage)node('div',div,tr('Joined across pages. Verify against the PDF.','跨页拼接，请对照原文。'),'meta');
   if(row.expected!=null){
     const prob=x=>x===0?'< 1e-300':fmt(x);
     node('div',div,tr('Recomputed p ≈ ','复算 p ≈ ')+prob(row.expected)+tr(' · Rounding interval ',' · 舍入区间 ')+prob(row.lo)+' – '+prob(row.hi),'meta');
@@ -1111,32 +1379,35 @@ function showTest(parent,doc,row,alpha){
   }
 }
 function renderStats(){
-  const {width,minN,share,alpha}=statSettings();
+  const {width,minN,share,minDistinct,alpha}=statSettings();
   const result=$('statsOutput');
   result.replaceChildren();
-  let flags=0,mismatches=0,total=0;
+  let tableAlerts=0,flags=0,mismatches=0,total=0;
   const files=[];
   for(const doc of docs){
     const s=doc.stats;
     if(!s)continue;
-    const groups=suffixGroups(s,width,minN,share);
+    const groups=suffixGroups(s,width,minN,share,minDistinct);
     const flagged=groups.filter(g=>g.flag).length;
     const priority={changed:0,mismatch:1,unknown:2,ok:3};
     const rows=[...s.rows].sort((a,b)=>priority[statusAt(a,alpha)]-priority[statusAt(b,alpha)]);
     const count=rows.filter(r=>r.status==='mismatch').length;
-    flags+=flagged;mismatches+=count;total+=rows.length;
-    files.push({doc,s,groups,rows,count,flagged});
+    const alerts=s.tables.filter(x=>x.bad).length;
+    tableAlerts+=alerts;flags+=flagged;mismatches+=count;total+=rows.length;
+    files.push({doc,s,groups,rows,count,flagged,alerts});
   }
   $('statsPanel').hidden=!files.length;
-  $('statCount').textContent=flags+tr(' groups flagged · ',' 组尾数集中 · ')+mismatches+' / '+total+tr(' reports to recheck',' 条报告数值不符');
-  files.sort((a,b)=>b.count+b.flagged-a.count-a.flagged);
-  batch(result,files,({doc,s,groups,rows,count,flagged})=>{
+  $('statCount').textContent=flags+tr(' groups flagged · ',' 组尾数集中 · ')+mismatches+' / '+total+tr(' reports to recheck',' 条报告数值不符')+' · '+tableAlerts+tr(' table checks to review',' 条表格提示');
+  files.sort((a,b)=>b.count+b.flagged+b.alerts-a.count-a.flagged-a.alerts);
+  batch(result,files,({doc,s,groups,rows,count,flagged,alerts})=>{
     const div=node('details',result,'','statFile');
     const heading=node('summary',div,doc.name);
-    node('span',heading,'  ·  '+flagged+' / '+groups.length+tr(' groups flagged',' 组尾数集中')+'  ·  '+count+' / '+rows.length+tr(' mismatches',' 条不符'),count||flagged?'issue':'meta');
+    node('span',heading,'  ·  '+flagged+' / '+groups.length+tr(' groups flagged',' 组尾数集中')+'  ·  '+count+' / '+rows.length+tr(' mismatches',' 条不符')+(alerts?' · '+alerts+tr(' table alerts',' 条表格提示'):''),count||flagged||alerts?'issue':'meta');
     function fill(){
       if(!div.open||div.childElementCount>1)return;
       if(s.limited||s.missed||doc.errors)node('p',div,tr('Partial or missing text. See coverage below.','文字缺失或结果不完整，请查看下方检查范围。'),'issue');
+      if(s.tablesLimited)node('p',div,tr('Table checks truncated.','表格检查达到上限，结果不完整。'),'issue');
+      drawTables(div,doc,s);
       if(groups.length){
         node('h3',div,tr('Decimal endings · select a row to see the values','小数尾数 · 点开一行查看原数'));
         batch(div,groups,g=>drawGroup(div,doc,g),5);
@@ -1146,7 +1417,7 @@ function renderStats(){
         node('p',div,tr('Two-sided t, r and Z, upper-tail F and χ². Verify corrections and test direction. GRIM assumes one integer per person. Percentages assume a fixed denominator. Both assume unweighted observations.',
           't、r、Z 按双侧，F、χ² 按右尾。请核实检验方向和校正。GRIM 假设每人一个整数评分，百分比假设分母固定，均假设无加权。'));
         batch(div,rows,row=>showTest(div,doc,row,alpha));
-      }else node('p',div,tr('No supported test expressions found.','没有识别到可复算的统计表达式。'));
+      }else node('p',div,tr('No inline tests recognized.','没有识别到可复算的行内统计式。'));
     }
     div.ontoggle=fill;
     div.open=files.length<=3||div===result.firstElementChild;
@@ -1260,7 +1531,7 @@ async function extract(file,doc){
   }
   const lib=await loadPDF(), ops=lib.OPS;
   task=lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),useWasm:false,
-    useSystemFonts:false,isEvalSupported:false,disableFontFace:true,maxImageSize:20000000,
+    useSystemFonts:false,fontExtraProperties:true,isEvalSupported:false,disableFontFace:true,maxImageSize:20000000,
     disableAutoFetch:true,stopAtErrors:true});
   try{
     const book=await task.promise;
@@ -1269,13 +1540,22 @@ async function extract(file,doc){
       let pg;
       try{
         pg=await book.getPage(page);
+        let operators;
+        const opsForPage=()=>operators??=pg.getOperatorList({annotationMode:lib.AnnotationMode.DISABLE});
         try{
           const {items}=await pg.getTextContent();
-          const content=items.map(x=>x.str+(x.hasEOL?'\n':'')).join('');
-          scanText(doc.stats,content,page);
+          const fonts=new Map();
+          const missing=items.filter(x=>/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(x.str));
+          if(missing.length){
+            try{
+              await opsForPage();
+              for(const {fontName} of missing)if(pg.commonObjs.has(fontName))fonts.set(fontName,pg.commonObjs.get(fontName));
+            }catch{doc.errors++;}
+          }
+          scanText(doc.stats,pdfText(items,fonts),page);
         }catch{doc.stats.missed++;}
         if(doc.limit||doc.only)continue;
-        const {fnArray:fn,argsArray:args}=await pg.getOperatorList({annotationMode:lib.AnnotationMode.DISABLE});
+        const {fnArray:fn,argsArray:args}=await opsForPage();
         for(let k=0;k<fn.length&&!cancelled&&!doc.limit;k++){
           if(fn[k]!==ops.paintImageXObject && fn[k]!==ops.paintInlineImageXObject && fn[k]!==ops.paintImageXObjectRepeat)continue;
           try{
@@ -1378,7 +1658,7 @@ function coverage(d){
   const parts=d.only?[]:[d.count+tr(' images',' 张图片')];
   if(d.stats){
     if(d.pdf)parts.push(d.stats.pages+tr(' pages with text',' 页有文字'),d.stats.missed+tr(' pages missing text',' 页无可用文字'));
-    parts.push(d.stats.rows.length+tr(' checks',' 条复算'),d.stats.values.length+tr(' decimals',' 个小数'));
+    parts.push(d.stats.rows.length+tr(' checks',' 条复算'),d.stats.tables.length+tr(' table checks',' 项表格核查'),d.stats.values.length+tr(' decimals',' 个小数'));
     if(d.stats.limited)parts.push(tr('statistics truncated','统计已截断'));
   }
   if(d.panels!=null)parts.push(d.panels+tr(' panel regions',' 个分图区域'));
@@ -1516,7 +1796,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.4.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.5.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
