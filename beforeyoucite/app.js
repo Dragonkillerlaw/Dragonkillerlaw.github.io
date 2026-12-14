@@ -397,7 +397,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.7.1.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.8.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],

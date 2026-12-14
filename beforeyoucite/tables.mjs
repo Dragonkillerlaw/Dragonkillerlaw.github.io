@@ -31,8 +31,137 @@ function bounds(s,loc,raw,lo,hi){
   if(!tableNum.test(lo)||!tableNum.test(hi))return;
   record(s,'ci',loc,raw,'CI  ['+lo+', '+hi+']',+lo>+hi);
 }
+// A single result represents one variable in one group. Keep the printed
+// values so a reader can distinguish small differences from column misalignment.
+const summaryNames={
+  min:['min','minimum','最小','最小值'],q1:['q1','p25','25%','25th','第一四分位数','下四分位数'],
+  median:['median','med','md','mdn','q2','p50','50%','50th','中位数','中位值'],
+  q3:['q3','p75','75%','75th','第三四分位数','上四分位数'],max:['max','maximum','最大','最大值'],
+  mean:['mean','m','average','avg','均值','平均','平均值'],
+  sd:['sd','std','stddev','stddeviation','standarddeviation','标准差']
+};
+const summaryAlias=new Map(Object.entries(summaryNames).flatMap(([k,vs])=>vs.map(v=>[v,k])));
+const summaryKey=s=>summaryAlias.get(s.toLowerCase().replace(/[\s()._-]/g,''));
+const orderKeys=['min','q1','median','q3','max'];
+const summaryLabel={min:'Min',q1:'Q1',median:'Median',q3:'Q3',max:'Max',mean:'Mean',sd:'SD'};
+
+function summaryPlan(keys){
+  const used=keys.filter(Boolean);
+  if(!used.length)return;
+  const repeat=used.indexOf(used[0],1);
+  const width=repeat<0?used.length:repeat;
+  if(used.length%width||new Set(used.slice(0,width)).size!==width||
+    used.some((k,i)=>k!==used[i%width]))return;
+  if(!used.includes('sd')&&orderKeys.filter(k=>used.includes(k)).length<2&&
+     !(used.includes('mean')&&(used.includes('min')||used.includes('max'))))return;
+  const groups=[];
+  let i=0;
+  keys.forEach((key,col)=>{
+    if(!key)return;
+    if(i++%width===0)groups.push([]);
+    groups.at(-1).push({col,key});
+  });
+  return groups;
+}
+function checkSummary(s,loc,label,cells,plan){
+  for(const [j,columns] of plan.entries()){
+    if(s.tablesLimited)break;
+    const values={};
+    const units=new Set();
+    for(const {col,key} of columns){
+      const v=cells[col];
+      if(!v||/^(?:-|—|n\/?a|nan|\.{1,3})$/i.test(v))continue;
+      const n=v.replace(/%$/,'');
+      if(!tableNum.test(n)||!Number.isFinite(+n)){units.add('invalid');break;}
+      values[key]=n;
+      units.add(v.endsWith('%')?'%':'');
+    }
+    if(units.size!==1||units.has('invalid'))continue;
+    const unit=[...units][0],keys=orderKeys.filter(k=>k in values);
+    const desc=k=>summaryLabel[k]+' '+values[k]+unit;
+    const failures=[],rules=[];
+    const compare=(a,b)=>{
+      if(+values[a]>+values[b])failures.push(desc(a)+' > '+desc(b));
+    };
+    if(keys.length>1){
+      rules.push(keys.map(k=>summaryLabel[k]).join(' ≤ '));
+      // Include non-adjacent violations, e.g. a median below the minimum.
+      for(let a=0;a<keys.length;a++)for(let b=a+1;b<keys.length;b++)compare(keys[a],keys[b]);
+    }
+    if('mean' in values&&('min' in values||'max' in values)){
+      rules.push(['min','mean','max'].filter(k=>k in values).map(k=>summaryLabel[k]).join(' ≤ '));
+      if('min' in values)compare('min','mean');
+      if('max' in values)compare('mean','max');
+    }
+    if('sd' in values){
+      rules.push('SD ≥ 0');
+      if(+values.sd<0)failures.push(desc('sd')+' < 0');
+    }
+    if(!rules.length)continue;
+    const group=j+1;
+    const raw=[label.slice(0,100),plan.length>1?'#'+group:'',Object.keys(values).map(desc).join(' · ')].filter(Boolean).join(' · ');
+    const item={kind:'descriptive',loc,raw,formula:(failures.length?failures:rules).join('  ·  '),
+      bad:!!failures.length,group,values,unit};
+    if(s.tables.length>=2500){s.tablesLimited=true;break;}
+    s.tables.push(item);
+  }
+}
+
+// Accept regular rows only. Never carry a heading across pages or silently
+// shift a short row to another group. Unlabelled trailing numbers are ambiguous.
+function summaryHeading(line){
+  if(line.length>360||!/(?:\b(?:min(?:imum)?|max(?:imum)?|median|p(?:25|50|75)|q[123]|s\.?d|std|deviation)\b|25%|75%|50%|四分位|中位|标准差|最[大小])/i.test(line))return;
+  const parts=line.replace(/\b(?:standard|std\.?)\s+dev(?:iation)?\b/ig,'stddev')
+    .replace(/\bt\s*\(\d+\)/ig,'t').replace(/\badjusted p\b/ig,'p')
+    .replace(/\bcohen[’']s d\b/ig,'effect').split(/\s+/);
+  let first=parts.findIndex(x=>summaryKey(x));
+  if(first>0&&/^(?:n|count|样本量)$/i.test(parts[first-1]))first--;
+  if(first<0||first>6||parts.slice(0,first).some(x=>tableNum.test(x)))return;
+  const keys=parts.slice(first).map(summaryKey);
+  for(let i=0;i<keys.length;i++){
+    if(!keys[i]&&!/^(?:n|count|α|iqr|se|t\d*|f|p|ηp2|effect|lower|upper|variance|样本量)$/i.test(parts[first+i]))return;
+  }
+  if(keys.filter(Boolean).length<2&&!(keys.includes('sd')&&
+      (first===0||/^(?:variable|measure|name|item|变量|指标|项目)$/i.test(parts.slice(0,first).join(' ')))))return;
+  const plan=summaryPlan(keys);
+  if(!plan)return;
+  return {plan,width:keys.length,parts:parts.slice(first),keys};
+}
+function analyzeSummaries(s,lines,page){
+  let header;
+  for(const [i,line] of lines.entries()){
+    if(s.tablesLimited)return;
+    if(!line)continue;
+    if(beginTable.test(line)||/^(?:https?:|doi:|note[:.]|注[:：])/i.test(line)){header=null;continue;}
+    const h=summaryHeading(line);
+    if(h){header={...h,i};continue;}
+    if(!header||i-header.i>100||line.length>650)continue;
+    const {plan,width,parts,keys}=header;
+    const tokens=line.replace(/([<>])\s+(?=\d|\.)/g,'$1').split(/\s+/);
+    const statStart=parts.findIndex(x=>/^(?:t\d*|f|p)$/i.test(x));
+    if(statStart>=0&&tokens.at(-1).toLowerCase()==='ns'&&keys.slice(statStart).every(k=>!k)){
+      tokens.pop();
+      if(tokens.at(-1)==='-')tokens.pop();
+      tokens.push(...Array(width-statStart).fill('-'));
+    }
+    if(tokens.length<width)continue;
+    const cells=tokens.slice(-width),prefix=tokens.slice(0,-width);
+    // An unlabelled count column before the first statistic is only safe
+    // if the heading declares it. Do not consume an extra numeric cell.
+    const label=prefix.join(' ');
+    const plainLabel=label.replace(/\bn\s*=\s*\d+\b/gi,'');
+    if(prefix.length>24||plainLabel.split(/\s+/).some(x=>tableNum.test(x))||
+       /(?:^|\s)[[(][+-]?\d*\.?\d+[\])](?:$|\s)/.test(plainLabel))continue;
+    if(cells.some((x,j)=>!keys[j]&&!/^(?:[<>]?[+-]?\d*\.?\d+\**|-|n\/?a|\d*\.?\d+[-–]\d*\.?\d+)$/i.test(x)))continue;
+    if(cells.some((x,j)=>keys[j]&&!/^(?:[+-]?\d*\.?\d+%?|-|—|n\/?a)$/i.test(x)))continue;
+    checkSummary(s,page||i+1,label,cells,plan);
+  }
+}
+
+
 function sheet(s,lines,delimiter,fields){
   const heads=fields(lines[0],delimiter).map(x=>x.trim().toLowerCase().replace(/[\s_()-]+/g,''));
+  const summary=summaryPlan(heads.map(summaryKey));
   const col=(...names)=>heads.findIndex(x=>names.includes(x));
   const n=col('n','total','samplesize','denominator','总人数','样本量','分母');
   const x=col('count','events','cases','人数','例数','分子');
@@ -44,6 +173,7 @@ function sheet(s,lines,delimiter,fields){
   for(let i=1;i<lines.length&&!s.tablesLimited;i++){
     const cells=fields(lines[i],delimiter).map(x=>x.trim());
     if(cells.length!==heads.length)continue;
+    if(summary)checkSummary(s,i+1,summaryKey(heads[0])?'':cells[0],cells,summary);
     if(n>=0&&x>=0&&p>=0&&/^\d+$/.test(cells[x]))
       proportion(s,i+1,heads[x]+' / '+heads[n],cells[x],cells[n],cells[p].replace(/%$/,'').trim());
     if(a>=0&&b>=0&&c>=0)difference(s,i+1,[heads[a],heads[b],heads[c]].join(' · '),cells[a],cells[b],cells[c]);
@@ -183,5 +313,8 @@ export function scanTables(s,text,page,format,fields){
   }
   const clean=lines.map(l=>l.trim().replace(/([+-])\s+(?=\d)/g,'$1').replace(/[ \t]+/g,' '));
   analyzeCounts(s,clean,page,state);
+  // Preserve a standalone dash as a missing cell instead of making the
+  // next column negative. Other readers retain their existing sign repair.
+  analyzeSummaries(s,lines.map(l=>l.trim()),page);
   if(text.includes('±'))analyzeMeans(s,clean,page,state);
 }

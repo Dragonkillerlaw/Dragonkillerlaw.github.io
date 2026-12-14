@@ -129,7 +129,7 @@ header .bar{min-height:64px}
 </style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.7.1</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.8.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
  <div><h1 id="title"></h1><p id="sub"></p></div>
@@ -894,8 +894,137 @@ function bounds(s,loc,raw,lo,hi){
   if(!tableNum.test(lo)||!tableNum.test(hi))return;
   record(s,'ci',loc,raw,'CI  ['+lo+', '+hi+']',+lo>+hi);
 }
+// A single result represents one variable in one group. Keep the printed
+// values so a reader can distinguish small differences from column misalignment.
+const summaryNames={
+  min:['min','minimum','最小','最小值'],q1:['q1','p25','25%','25th','第一四分位数','下四分位数'],
+  median:['median','med','md','mdn','q2','p50','50%','50th','中位数','中位值'],
+  q3:['q3','p75','75%','75th','第三四分位数','上四分位数'],max:['max','maximum','最大','最大值'],
+  mean:['mean','m','average','avg','均值','平均','平均值'],
+  sd:['sd','std','stddev','stddeviation','standarddeviation','标准差']
+};
+const summaryAlias=new Map(Object.entries(summaryNames).flatMap(([k,vs])=>vs.map(v=>[v,k])));
+const summaryKey=s=>summaryAlias.get(s.toLowerCase().replace(/[\s()._-]/g,''));
+const orderKeys=['min','q1','median','q3','max'];
+const summaryLabel={min:'Min',q1:'Q1',median:'Median',q3:'Q3',max:'Max',mean:'Mean',sd:'SD'};
+
+function summaryPlan(keys){
+  const used=keys.filter(Boolean);
+  if(!used.length)return;
+  const repeat=used.indexOf(used[0],1);
+  const width=repeat<0?used.length:repeat;
+  if(used.length%width||new Set(used.slice(0,width)).size!==width||
+    used.some((k,i)=>k!==used[i%width]))return;
+  if(!used.includes('sd')&&orderKeys.filter(k=>used.includes(k)).length<2&&
+     !(used.includes('mean')&&(used.includes('min')||used.includes('max'))))return;
+  const groups=[];
+  let i=0;
+  keys.forEach((key,col)=>{
+    if(!key)return;
+    if(i++%width===0)groups.push([]);
+    groups.at(-1).push({col,key});
+  });
+  return groups;
+}
+function checkSummary(s,loc,label,cells,plan){
+  for(const [j,columns] of plan.entries()){
+    if(s.tablesLimited)break;
+    const values={};
+    const units=new Set();
+    for(const {col,key} of columns){
+      const v=cells[col];
+      if(!v||/^(?:-|—|n\/?a|nan|\.{1,3})$/i.test(v))continue;
+      const n=v.replace(/%$/,'');
+      if(!tableNum.test(n)||!Number.isFinite(+n)){units.add('invalid');break;}
+      values[key]=n;
+      units.add(v.endsWith('%')?'%':'');
+    }
+    if(units.size!==1||units.has('invalid'))continue;
+    const unit=[...units][0],keys=orderKeys.filter(k=>k in values);
+    const desc=k=>summaryLabel[k]+' '+values[k]+unit;
+    const failures=[],rules=[];
+    const compare=(a,b)=>{
+      if(+values[a]>+values[b])failures.push(desc(a)+' > '+desc(b));
+    };
+    if(keys.length>1){
+      rules.push(keys.map(k=>summaryLabel[k]).join(' ≤ '));
+      // Include non-adjacent violations, e.g. a median below the minimum.
+      for(let a=0;a<keys.length;a++)for(let b=a+1;b<keys.length;b++)compare(keys[a],keys[b]);
+    }
+    if('mean' in values&&('min' in values||'max' in values)){
+      rules.push(['min','mean','max'].filter(k=>k in values).map(k=>summaryLabel[k]).join(' ≤ '));
+      if('min' in values)compare('min','mean');
+      if('max' in values)compare('mean','max');
+    }
+    if('sd' in values){
+      rules.push('SD ≥ 0');
+      if(+values.sd<0)failures.push(desc('sd')+' < 0');
+    }
+    if(!rules.length)continue;
+    const group=j+1;
+    const raw=[label.slice(0,100),plan.length>1?'#'+group:'',Object.keys(values).map(desc).join(' · ')].filter(Boolean).join(' · ');
+    const item={kind:'descriptive',loc,raw,formula:(failures.length?failures:rules).join('  ·  '),
+      bad:!!failures.length,group,values,unit};
+    if(s.tables.length>=2500){s.tablesLimited=true;break;}
+    s.tables.push(item);
+  }
+}
+
+// Accept regular rows only. Never carry a heading across pages or silently
+// shift a short row to another group. Unlabelled trailing numbers are ambiguous.
+function summaryHeading(line){
+  if(line.length>360||!/(?:\b(?:min(?:imum)?|max(?:imum)?|median|p(?:25|50|75)|q[123]|s\.?d|std|deviation)\b|25%|75%|50%|四分位|中位|标准差|最[大小])/i.test(line))return;
+  const parts=line.replace(/\b(?:standard|std\.?)\s+dev(?:iation)?\b/ig,'stddev')
+    .replace(/\bt\s*\(\d+\)/ig,'t').replace(/\badjusted p\b/ig,'p')
+    .replace(/\bcohen[’']s d\b/ig,'effect').split(/\s+/);
+  let first=parts.findIndex(x=>summaryKey(x));
+  if(first>0&&/^(?:n|count|样本量)$/i.test(parts[first-1]))first--;
+  if(first<0||first>6||parts.slice(0,first).some(x=>tableNum.test(x)))return;
+  const keys=parts.slice(first).map(summaryKey);
+  for(let i=0;i<keys.length;i++){
+    if(!keys[i]&&!/^(?:n|count|α|iqr|se|t\d*|f|p|ηp2|effect|lower|upper|variance|样本量)$/i.test(parts[first+i]))return;
+  }
+  if(keys.filter(Boolean).length<2&&!(keys.includes('sd')&&
+      (first===0||/^(?:variable|measure|name|item|变量|指标|项目)$/i.test(parts.slice(0,first).join(' ')))))return;
+  const plan=summaryPlan(keys);
+  if(!plan)return;
+  return {plan,width:keys.length,parts:parts.slice(first),keys};
+}
+function analyzeSummaries(s,lines,page){
+  let header;
+  for(const [i,line] of lines.entries()){
+    if(s.tablesLimited)return;
+    if(!line)continue;
+    if(beginTable.test(line)||/^(?:https?:|doi:|note[:.]|注[:：])/i.test(line)){header=null;continue;}
+    const h=summaryHeading(line);
+    if(h){header={...h,i};continue;}
+    if(!header||i-header.i>100||line.length>650)continue;
+    const {plan,width,parts,keys}=header;
+    const tokens=line.replace(/([<>])\s+(?=\d|\.)/g,'$1').split(/\s+/);
+    const statStart=parts.findIndex(x=>/^(?:t\d*|f|p)$/i.test(x));
+    if(statStart>=0&&tokens.at(-1).toLowerCase()==='ns'&&keys.slice(statStart).every(k=>!k)){
+      tokens.pop();
+      if(tokens.at(-1)==='-')tokens.pop();
+      tokens.push(...Array(width-statStart).fill('-'));
+    }
+    if(tokens.length<width)continue;
+    const cells=tokens.slice(-width),prefix=tokens.slice(0,-width);
+    // An unlabelled count column before the first statistic is only safe
+    // if the heading declares it. Do not consume an extra numeric cell.
+    const label=prefix.join(' ');
+    const plainLabel=label.replace(/\bn\s*=\s*\d+\b/gi,'');
+    if(prefix.length>24||plainLabel.split(/\s+/).some(x=>tableNum.test(x))||
+       /(?:^|\s)[[(][+-]?\d*\.?\d+[\])](?:$|\s)/.test(plainLabel))continue;
+    if(cells.some((x,j)=>!keys[j]&&!/^(?:[<>]?[+-]?\d*\.?\d+\**|-|n\/?a|\d*\.?\d+[-–]\d*\.?\d+)$/i.test(x)))continue;
+    if(cells.some((x,j)=>keys[j]&&!/^(?:[+-]?\d*\.?\d+%?|-|—|n\/?a)$/i.test(x)))continue;
+    checkSummary(s,page||i+1,label,cells,plan);
+  }
+}
+
+
 function sheet(s,lines,delimiter,fields){
   const heads=fields(lines[0],delimiter).map(x=>x.trim().toLowerCase().replace(/[\s_()-]+/g,''));
+  const summary=summaryPlan(heads.map(summaryKey));
   const col=(...names)=>heads.findIndex(x=>names.includes(x));
   const n=col('n','total','samplesize','denominator','总人数','样本量','分母');
   const x=col('count','events','cases','人数','例数','分子');
@@ -907,6 +1036,7 @@ function sheet(s,lines,delimiter,fields){
   for(let i=1;i<lines.length&&!s.tablesLimited;i++){
     const cells=fields(lines[i],delimiter).map(x=>x.trim());
     if(cells.length!==heads.length)continue;
+    if(summary)checkSummary(s,i+1,summaryKey(heads[0])?'':cells[0],cells,summary);
     if(n>=0&&x>=0&&p>=0&&/^\d+$/.test(cells[x]))
       proportion(s,i+1,heads[x]+' / '+heads[n],cells[x],cells[n],cells[p].replace(/%$/,'').trim());
     if(a>=0&&b>=0&&c>=0)difference(s,i+1,[heads[a],heads[b],heads[c]].join(' · '),cells[a],cells[b],cells[c]);
@@ -1046,6 +1176,9 @@ function scanTables(s,text,page,format,fields){
   }
   const clean=lines.map(l=>l.trim().replace(/([+-])\s+(?=\d)/g,'$1').replace(/[ \t]+/g,' '));
   analyzeCounts(s,clean,page,state);
+  // Preserve a standalone dash as a missing cell instead of making the
+  // next column negative. Other readers retain their existing sign repair.
+  analyzeSummaries(s,lines.map(l=>l.trim()),page);
   if(text.includes('±'))analyzeMeans(s,clean,page,state);
 }
 
@@ -1423,6 +1556,7 @@ function addText(name,text,format='text'){
 }
 function statsDemo(){
   addText('Sample-72.txt',tailSample());
+  addText('Sample-summary.csv','Variable,Mean,SD,Min,Q1,Median,Q3,Max\nA,8,1.3,5,7,8,9,11\nB,6,2,3,4,1,8,10\nC,12,-1,0,3,5,7,10','csv');
   addText('Sample-table.csv','count,n,percent,baseline,final,change\n12,40,25%,11.20,14.50,4.30\n20,40,50%,2,6,4','csv');
   addText('Sample-tests.txt','F(2, 57) = 3.00, p = .003\nt(10) = 2.228, p = .050\nn = 20, M = 3.47\nn = 30, 43.8%');
 }
@@ -1485,17 +1619,36 @@ function drawGroup(parent,doc,g){
 }
 function drawTables(parent,doc,s,alertsOnly=false){
   const labels={ratio:tr('Count / N','人数与分母'),header:tr('Column N','列分母'),bound:tr('Check group size','核实跨表分母'),
-    change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序')};
+    change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序'),
+    descriptive:tr('Descriptive statistics','描述性统计')};
   const bad=s.tables.filter(x=>x.bad),ok=s.tables.filter(x=>!x.bad);
   if(!s.tables.length)return;
   node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+' / '+s.tables.length+tr(' to review',' 条待核对'));
+  const summaries=s.tables.filter(x=>x.kind==='descriptive');
+  if(summaries.length){
+    node('p',parent,tr('Descriptive statistics · ','描述性统计 · ')+summaries.length+
+      tr(' variable groups. ',' 个变量分组。')+tr('Check the order of the displayed percentiles, mean against the range and SD ≥ 0 where available. # indicates group order. Confirm units, rounding and headers.',
+      '按可用列检查分位数顺序、均值是否在范围内以及标准差是否非负。# 表示从左到右的组号。请核实单位、舍入与表头。'));
+  }
   node('p',parent,tr('Verify the column, denominator, missing data and matched groups. A group size from an earlier header is an assumed upper bound. Mean comparisons assume the same people. Only recognized layouts are checked.',
     '请核对列顺序、有效分母和缺失值。跨表分母只作人数上限，均值比较假定样本相同。仅检查识别到的表格关系。'));
   function item(target,x){
-    const row=node('div',target,'','checkRow tableCheck');
+    const row=node('div',target,'','checkRow tableCheck'+(x.bad?' mismatch':''));
     node('span',row,where(doc,x.loc)+' · '+labels[x.kind]+(x.ref&&x.ref!==x.loc?tr(' · see ',' · 对照 ')+where(doc,x.ref):''),x.bad?'issue':'meta');
-    node('div',row,x.raw,'meta');node('div',row,x.formula,'excerpt');
+    node('div',row,x.raw,'meta');
+    if(x.kind==='descriptive'&&x.bad){
+      const v=x.values;
+      const why=+v.median<+v.min?tr('Median below minimum','中位数低于最小值'):
+        +v.median>+v.max?tr('Median above maximum','中位数高于最大值'):
+        +v.sd<0?tr('Negative standard deviation','标准差为负'):
+        +v.mean<+v.min||+v.mean>+v.max?tr('Mean outside range','均值超出取值范围'):
+        tr('Check the order of the reported quantiles','请核实分位数和极值顺序');
+      node('div',row,why,'issue');
+    }
+    node('div',row,x.formula,'excerpt');
   }
+  const outside=x=>x.values&&(+x.values.median<+x.values.min||+x.values.median>+x.values.max);
+  bad.sort((a,b)=>Number(!!outside(b))-Number(!!outside(a)));
   batch(parent,bad,x=>item(parent,x),6);
   if(ok.length&&!alertsOnly){
     const details=node('details',parent);
@@ -1592,7 +1745,7 @@ function renderStats(restart=false){
     mismatch:tr('Check the source page first. Rounding, PDF extraction or an adjustment can explain the difference.','先对照原文页码。舍入、PDF 提取或统计校正都可能造成差异。'),
     unknown:tr('Look for test direction and corrections in Methods. These results have no verdict.','请到方法章节查检验方向和多重比较校正。这些结果暂未判定。'),
     ok:tr('The reported numbers fit the calculation under its assumptions. This does not verify the underlying data.','在当前假设下，数字能对上。原始数据仍需另行核实。'),
-    tables:tr('Check the column, effective sample size and missing values for each alert.','请确认表头、有效样本量及缺失值。'),
+    tables:tr('Check column alignment, group, effective sample size and rounding. Only recognized rows are tested.','请确认列顺序、组别、有效分母和舍入精度。只检查能识别的行。'),
     tails:tr('Open a highlighted ending to see the values. Rounding can produce clusters.','展开标记的尾数查看原值。取整也会造成集中。')
   };
   $('guide').textContent=guidance[statFilter];
@@ -1621,6 +1774,9 @@ function renderStats(restart=false){
     badge(alerts,' table alerts',' 项表格提示','hot');
     badge(flagged,' clusters',' 组尾数集中','hot');
     badge(rows.length-count-review,' compatible',' 条相容','good');
+    const nDesc=s.tables.filter(x=>x.kind==='descriptive').length;
+    if(nDesc)badge(nDesc,' descriptive groups',' 组描述统计','meta');
+    else if(all)node('span',heading,tr('No descriptive groups read','未读取到描述统计组'),'badge meta');
     if(!rows.length)node('span',heading,tr('No inline tests read','未读取到行内统计式'),'badge pending');
     if(s.limited||s.missed||doc.errors||s.tablesLimited)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
     function fill(){
@@ -2040,7 +2196,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.7.1.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.8.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],

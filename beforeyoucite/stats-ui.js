@@ -52,6 +52,7 @@ function addText(name,text,format='text'){
 }
 function statsDemo(){
   addText('Sample-72.txt',tailSample());
+  addText('Sample-summary.csv','Variable,Mean,SD,Min,Q1,Median,Q3,Max\nA,8,1.3,5,7,8,9,11\nB,6,2,3,4,1,8,10\nC,12,-1,0,3,5,7,10','csv');
   addText('Sample-table.csv','count,n,percent,baseline,final,change\n12,40,25%,11.20,14.50,4.30\n20,40,50%,2,6,4','csv');
   addText('Sample-tests.txt','F(2, 57) = 3.00, p = .003\nt(10) = 2.228, p = .050\nn = 20, M = 3.47\nn = 30, 43.8%');
 }
@@ -114,17 +115,36 @@ function drawGroup(parent,doc,g){
 }
 function drawTables(parent,doc,s,alertsOnly=false){
   const labels={ratio:tr('Count / N','人数与分母'),header:tr('Column N','列分母'),bound:tr('Check group size','核实跨表分母'),
-    change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序')};
+    change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序'),
+    descriptive:tr('Descriptive statistics','描述性统计')};
   const bad=s.tables.filter(x=>x.bad),ok=s.tables.filter(x=>!x.bad);
   if(!s.tables.length)return;
   node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+' / '+s.tables.length+tr(' to review',' 条待核对'));
+  const summaries=s.tables.filter(x=>x.kind==='descriptive');
+  if(summaries.length){
+    node('p',parent,tr('Descriptive statistics · ','描述性统计 · ')+summaries.length+
+      tr(' variable groups. ',' 个变量分组。')+tr('Check the order of the displayed percentiles, mean against the range and SD ≥ 0 where available. # indicates group order. Confirm units, rounding and headers.',
+      '按可用列检查分位数顺序、均值是否在范围内以及标准差是否非负。# 表示从左到右的组号。请核实单位、舍入与表头。'));
+  }
   node('p',parent,tr('Verify the column, denominator, missing data and matched groups. A group size from an earlier header is an assumed upper bound. Mean comparisons assume the same people. Only recognized layouts are checked.',
     '请核对列顺序、有效分母和缺失值。跨表分母只作人数上限，均值比较假定样本相同。仅检查识别到的表格关系。'));
   function item(target,x){
-    const row=node('div',target,'','checkRow tableCheck');
+    const row=node('div',target,'','checkRow tableCheck'+(x.bad?' mismatch':''));
     node('span',row,where(doc,x.loc)+' · '+labels[x.kind]+(x.ref&&x.ref!==x.loc?tr(' · see ',' · 对照 ')+where(doc,x.ref):''),x.bad?'issue':'meta');
-    node('div',row,x.raw,'meta');node('div',row,x.formula,'excerpt');
+    node('div',row,x.raw,'meta');
+    if(x.kind==='descriptive'&&x.bad){
+      const v=x.values;
+      const why=+v.median<+v.min?tr('Median below minimum','中位数低于最小值'):
+        +v.median>+v.max?tr('Median above maximum','中位数高于最大值'):
+        +v.sd<0?tr('Negative standard deviation','标准差为负'):
+        +v.mean<+v.min||+v.mean>+v.max?tr('Mean outside range','均值超出取值范围'):
+        tr('Check the order of the reported quantiles','请核实分位数和极值顺序');
+      node('div',row,why,'issue');
+    }
+    node('div',row,x.formula,'excerpt');
   }
+  const outside=x=>x.values&&(+x.values.median<+x.values.min||+x.values.median>+x.values.max);
+  bad.sort((a,b)=>Number(!!outside(b))-Number(!!outside(a)));
   batch(parent,bad,x=>item(parent,x),6);
   if(ok.length&&!alertsOnly){
     const details=node('details',parent);
@@ -221,7 +241,7 @@ function renderStats(restart=false){
     mismatch:tr('Check the source page first. Rounding, PDF extraction or an adjustment can explain the difference.','先对照原文页码。舍入、PDF 提取或统计校正都可能造成差异。'),
     unknown:tr('Look for test direction and corrections in Methods. These results have no verdict.','请到方法章节查检验方向和多重比较校正。这些结果暂未判定。'),
     ok:tr('The reported numbers fit the calculation under its assumptions. This does not verify the underlying data.','在当前假设下，数字能对上。原始数据仍需另行核实。'),
-    tables:tr('Check the column, effective sample size and missing values for each alert.','请确认表头、有效样本量及缺失值。'),
+    tables:tr('Check column alignment, group, effective sample size and rounding. Only recognized rows are tested.','请确认列顺序、组别、有效分母和舍入精度。只检查能识别的行。'),
     tails:tr('Open a highlighted ending to see the values. Rounding can produce clusters.','展开标记的尾数查看原值。取整也会造成集中。')
   };
   $('guide').textContent=guidance[statFilter];
@@ -250,6 +270,9 @@ function renderStats(restart=false){
     badge(alerts,' table alerts',' 项表格提示','hot');
     badge(flagged,' clusters',' 组尾数集中','hot');
     badge(rows.length-count-review,' compatible',' 条相容','good');
+    const nDesc=s.tables.filter(x=>x.kind==='descriptive').length;
+    if(nDesc)badge(nDesc,' descriptive groups',' 组描述统计','meta');
+    else if(all)node('span',heading,tr('No descriptive groups read','未读取到描述统计组'),'badge meta');
     if(!rows.length)node('span',heading,tr('No inline tests read','未读取到行内统计式'),'badge pending');
     if(s.limited||s.missed||doc.errors||s.tablesLimited)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
     function fill(){

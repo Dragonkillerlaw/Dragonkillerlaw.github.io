@@ -2,6 +2,38 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {newStats,scanText,pdfText,suffixGroups,statusAt} from './statistics.mjs';
 
+test('two descriptive groups keep their own bounds and emit one result per group',()=>{
+  const s=newStats();
+  scanText(s,'Variable Mean Min p25 p50 p75 Max Mean Min p25 p50 p75 Max\nProfitability -9.106 -11.133 -10.165 -14.903 -10.561 -1.025 2 1 2 2 2 3',8);
+  assert.deepEqual(s.tables.map(x=>[x.loc,x.group,x.bad]),[[8,1,true],[8,2,false]]);
+  assert.match(s.tables[0].formula,/Min -11.133 > Median -14.903/);
+});
+test('descriptive bounds, SD, equality and partial data in delimited text',()=>{
+  const s=newStats();
+  scanText(s,'项目,平均值,标准差,最小值,第一四分位数,中位数,第三四分位数,最大值\nA,3,0,3,3,3,3,3\nB,5,1,0,1,2,3,4\nC,-4,-1,-5,-4,-4,-3,-3\nD,,,-1,,2,,1\nE,1,1,0,3,2,4,5\nF,,,,,,,',0,'csv');
+  assert.deepEqual(s.tables.map(x=>[x.loc,x.bad]),[[2,false],[3,true],[4,true],[5,true],[6,true]]);
+  assert.match(s.tables[1].formula,/Mean 5 > Max 4/);
+  assert.match(s.tables[2].formula,/SD -1 < 0/);
+  const u=newStats();
+  scanText(u,'Name\tSD\nA\t−0.01\nB\t0',0,'tsv');
+  assert.deepEqual(u.tables.map(x=>x.bad),[true,false]);
+  const plain=newStats();
+  scanText(plain,'变量 标准差\n质量 −1\n时间 0\n表 2\n温度 -3');
+  assert.deepEqual(plain.tables.map(x=>x.bad),[true,false]);
+});
+test('percentile aliases, column order, units and table boundaries',()=>{
+  const s=newStats();
+  scanText(s,'Min Q1 Median Q3 Max Mean Standard deviation\nRow 1 2 3 4 5 0 1\nTable 2. Other\nOther 1 2 3 4 5 0 1\nMin 25% 50% 75% Max\nValid 0 1 2 3 4\nWrong 0 2 1 3 4\nShort 1 2 3\nMixed 1 2 3% 4 5\nExtra 1 2 3 4 5 0',1);
+  scanText(s,'Next page 1 2 3 4 5',2);
+  assert.deepEqual(s.tables.map(x=>x.bad),[true,false,true]);
+  assert.match(s.tables[2].formula,/Q1 2 > Median 1/);
+});
+test('trailing test statistics are not SD cells in a wrapped header',()=>{
+  const s=newStats();
+  scanText(s,'Control group (N = 27) Mean (S.D.)\n[range]\nGroup difference\nStudent’s T P-value\nAge 29.05 (5.38) [18–39] 27.70 (5.82) [18–40] 0.81 0.42',5);
+  assert.equal(s.tables.length,0);
+});
+
 test('figure positions do not set the statistical alternative',()=>{
   const s=newStats();
   scanText(s,'Fig 5 left side, left panel, t(39)=0.128, p=.449. 右侧面板 Z=-1.96,p=.050。Right-sided test Z=1.96,p=.025');

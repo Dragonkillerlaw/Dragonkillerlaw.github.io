@@ -1,8 +1,33 @@
-BeforeYouCite · Statistics in v0.7.1
+BeforeYouCite · Statistics in v0.8.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 
 Reading the results
+
+Descriptive statistics in v0.8.0
+
+Choose comma-separated input and paste these rows, or use the demo.
+
+```csv
+Variable,Mean,SD,Min,Q1,Median,Q3,Max
+A,8,1.3,5,7,8,9,11
+B,6,2,3,4,1,8,10
+C,12,-1,0,3,5,7,10
+```
+
+A passes. B has a median of 1 below its minimum of 3. C has a negative SD and a mean above its maximum. The two discrepancies for C appear together in one result.
+
+- Available order statistics are compared pairwise in the order Min ≤ Q1 ≤ Median ≤ Q3 ≤ Max. Equality is allowed. The mean is compared only with the available minimum and maximum. SD must be at least zero. An SD alone supports only a sign check.
+- Column aliases include p25, p50, p75, 25%, 50%, 75%, M, Std, Standard deviation, 最小值, 第一四分位数, 中位数, 第三四分位数, 最大值, 均值 and 标准差. PDF and plain text use simple single-line headers and rows. Repeated blocks with identical column order are numbered from left to right. Use a single header row in CSV or TSV.
+- Comparisons use printed numbers. Confirm common units, precision, column order, sample membership and missing data. Multiline cells, unlabeled ranges, mixed units, rotated tables and combined mean (SD) cells may be missed. A compact result does not imply every statistic was available. A group with no recognized relation contributes no result.
+
+Regression sample for descriptive statistics
+
+The [retraction notice](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0341378) identifies a median below the minimum in the first Profitability group in [Table 2](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0304589#pone.0304589.t002). This example informed development. All 24 variable groups were extracted. The 15 groups with a printed discrepancy include that example. The other prompts are arithmetic observations, not independent editorial findings.
+
+The paired v0.7.1 and v0.8.0 runs used statistics-only mode and default settings. Outside the target, the earlier ten PDFs supplied 109 SD checks in four papers. Five additional papers supplied 78 complete groups with the five order statistics, mean and SD. Sixty earlier papers supplied another 67 partial groups in six papers. Of these 254 compatible groups, 139 were designated from journal XML before scanning, and the other 115 were verified afterwards. None raised a descriptive alert. These figures do not estimate error rates for unsupported layouts or other populations. The software cannot reconstruct a permutation analysis from a reported p-value.
+
+Other checks
 
 The six overview counts use different units. All files counts files with statistics enabled. Mismatches, method review and compatible results count inline expressions. The last two filters count table prompts and decimal groups. Use All files to see partial coverage warnings, other table relationships and decimal distributions. Unrecognized expressions have no automatic classification. A file without any recognized expressions is labeled separately. Version 0.7.0 changes the interface without changing the scoring rules.
 
