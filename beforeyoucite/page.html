@@ -9,11 +9,10 @@
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.7.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.7.1</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
- <div><div class="eyebrow" id="kicker"></div>
- <h1 id="title"></h1><p id="sub"></p></div>
+ <div><h1 id="title"></h1><p id="sub"></p></div>
  <div id="drop">
  <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 14v-9h17l7 7v23h-5M29 5v8h7M5 16h23v26H5z"/><path d="M11 34l6-7 6 7m-6-7v12M10 21h12"/></svg>
  <div id="hint"></div>
@@ -54,9 +53,10 @@
 </section>
 <div id="results"></div>
 <details id="about"><summary id="how"></summary><p id="explain"></p></details>
-<footer>BeforeYouCite · <span id="foot"></span> · <details><summary>PDF.js 6.5.438 · Apache 2.0</summary><pre>Copyright Mozilla Foundation. Distributed as compressed modules in this file.
-<!-- LICENSE --></pre></details></footer>
 </main>
+<script type="text/plain" id="pdfLicense">PDF.js 6.5.438 · Apache 2.0
+Copyright Mozilla Foundation. Distributed as compressed modules in this file.
+<!-- LICENSE --></script>
 <script type="text/plain" id="pdf">@@LIB@@</script>
 <script type="text/plain" id="pdfWorker">@@WORKER@@</script>
 <script type="text/plain" id="engine">/* MATCH */</script>

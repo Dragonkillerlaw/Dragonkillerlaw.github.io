@@ -1,4 +1,4 @@
-BeforeYouCite · v0.7.0
+BeforeYouCite · v0.7.1
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 

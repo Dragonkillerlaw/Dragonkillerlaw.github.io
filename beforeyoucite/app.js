@@ -23,16 +23,14 @@ function words(){
   document.documentElement.lang=zh?'zh-CN':'en';
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
-    kicker:report?tr('LOCAL COPY','本地副本'):tr('FIGURES + STATISTICS','图片与统计初筛'),
     title:tr('Check figures and statistics','引用之前，核对图片与数字'),
-    sub:tr('Find similar images, check reported p-values and inspect repeated decimal endings. Your files stay in this browser. No sign-in or upload.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。文件只在当前浏览器处理，无需登录或上传。'),
+    sub:tr('Find similar images, check reported p-values and inspect repeated decimal endings. Your files stay in this browser.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。文件只在当前浏览器处理。'),
     hint:tr('Drop PDFs, images or data files here','拖入 PDF、图片或数据文件'),
     choose:tr('Choose files','选择文件'),folder:tr('Open folder','导入文件夹'),demo:tr('Try a demo','试用示例'),
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset to 0.92','恢复 0.92'),
     stop:tr('Stop','停止'),clear:tr('Clear','清空'),save:tr('Export report','导出报告'),
     how:tr('How to interpret these results','如何理解检查结果'),
-    explain:tr('Start at 0.92. The slider filters by the highest grayscale correlation in a match. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','建议从 0.92 开始。滑块按每组最高灰度相关系数筛选。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。'),
-    foot:tr('Local screening · No uploads','本地初筛 · 文件不上传')
+    explain:tr('Start at 0.92. The slider filters by the highest grayscale correlation in a match. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','建议从 0.92 开始。滑块按每组最高灰度相关系数筛选。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
   document.title='BeforeYouCite · '+(report?tr('Review report','复核报告'):labels.title);
@@ -399,7 +397,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.7.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.7.1.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
