@@ -96,3 +96,52 @@ test('a common stripe layout alone is insufficient',()=>{
   }
   assert.equal(scan([a]).hits.length,0);
 });
+
+import {newStats,scanText,probability,statusAt,suffixGroups} from './statistics.mjs';
+
+test('upper and two-sided tails against high-precision beta and gamma values',()=>{
+  for(const [kind,x,a,b,want] of [
+    ['F',3,2,57,.0577068976737325],['F',5.09,1.5,4.3,.0773954220653526],
+    ['t',-2.228,10,null,.0500117718171114],['r',-.5,18,null,.0247695588041097],
+    ['Z',-1.96,null,null,.0499957902964409],['χ²',14,5,null,.0156094161002669]
+  ])assert.ok(Math.abs(probability(kind,x,a,b)-want)<1e-11,kind);
+});
+test('rounding, inequalities, context and conditional integer checks',()=>{
+  const s=newStats();
+  scanText(s,`F(2, 57) = 3.00, p = .003
+t(10) = −2.228, p = .050
+r(18) = .50, p < .05
+χ²(5)=14.00, p=.016
+Z=1.96, p=.050`,2);
+  scanText(s,'one-tailed t(10)=2.228, p=.025',3);
+  assert.equal(s.values.length,0);
+  assert.deepEqual(s.rows.map(r=>statusAt(r,.05)),['changed','ok','ok','ok','ok','unknown']);
+  assert.equal(statusAt(s.rows[0],.001),'mismatch');
+  scanText(s,`n=20, M=3.47
+n=20, mean=3.45
+n=30, 43.8%
+n=30, 43.3%`);
+  assert.deepEqual(s.rows.slice(6).map(r=>r.status),['mismatch','ok','mismatch','ok']);
+});
+test('decimal strings preserve zeros, units and location across pages',()=>{
+  const s=newStats();
+  for(const page of [1,2])scanText(s,Array.from({length:50},(_,i)=>i+'.72').join(' '),page);
+  scanText(s,'3.720 -4.720 0.72% p < .05 7.00 3.00',3);
+  const g=suffixGroups(s);
+  assert.equal(g.length,3);
+  assert.equal(g[0].bins[0].tail,'72');
+  assert.equal(g[0].bins[0].items.length,100);
+  assert.equal(g[0].bins[0].items.at(-1).loc,2);
+  assert.equal(g[0].bins[1].tail,'00');
+  assert.equal(g[0].flag,true);
+  assert.equal(suffixGroups(s,2,20,100)[0].flag,false);
+  assert.equal(suffixGroups(s,3,2,100)[0].bins[0].tail,'720');
+});
+test('uniform control and repeated endings in different spreadsheet columns',()=>{
+  const s=newStats();
+  scanText(s,Array.from({length:100},(_,i)=>'"row,'+i+'",'+i+'.72,'+i+'.'+String(i).padStart(2,'0')).join('\n'),0,'csv');
+  const g=suffixGroups(s);
+  assert.deepEqual(g.map(x=>[x.column,x.n,x.flag]),[[2,100,true],[3,100,false]]);
+  assert.equal(g[0].bins[0].items.at(-1).loc,100);
+  assert.equal(suffixGroups(s,2,101)[0].flag,false);
+});

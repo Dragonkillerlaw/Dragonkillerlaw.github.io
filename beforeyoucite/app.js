@@ -10,23 +10,25 @@ let docs=[],images=[],hits=[],done=new Set(),busy=false,demo=false,saturated=fal
 let cancelled=false,runner,task,failure='',pageSize=10;
 const LIMIT=250, PIXELS=45000000;
 let pixels=0;
+/* STATS */
 function words(){
+  statsWords();
   document.documentElement.lang=zh?'zh-CN':'en';
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
-    title:tr('Check figures before you cite','引用之前，先核对图片'),
-    sub:tr('Compare figures within and across papers. Your files stay in this browser. No sign-in or upload.','比对同一篇或不同论文里的图片。文件只在当前浏览器处理，无需登录或上传。'),
-    hint:tr('Drop PDFs or images here','拖入 PDF 或图片'),
+    title:tr('Check figures and statistics','引用之前，核对图片与数字'),
+    sub:tr('Find similar images, check reported p-values and inspect repeated decimal endings. Your files stay in this browser. No sign-in or upload.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。文件只在当前浏览器处理，无需登录或上传。'),
+    hint:tr('Drop PDFs, images or data files here','拖入 PDF、图片或数据文件'),
     choose:tr('Choose files','选择文件'),folder:tr('Open folder','导入文件夹'),demo:tr('Try a demo','试用示例'),
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset to 0.92','恢复 0.92'),
     stop:tr('Stop','停止'),clear:tr('Clear','清空'),save:tr('Export report','导出报告'),
     how:tr('How to interpret these results','如何理解检查结果'),
     explain:tr('Start at 0.92. The slider filters by the highest grayscale correlation in a match. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','建议从 0.92 开始。滑块按每组最高灰度相关系数筛选。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。'),
-    foot:tr('Local figure screening · No uploads','本地图片初筛 · 文件不上传')
+    foot:tr('Local screening · No uploads','本地初筛 · 文件不上传')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
-  if(report) $('title').textContent=tr('Figure review report','图片复核报告');
-  if(report) $('sub').textContent=tr('Scores and previews from an offline scan.','本地检查保存的分数与图片预览。');
+  if(report) $('title').textContent=tr('Review report','复核报告');
+  if(report) $('sub').textContent=tr('Local results, numeric excerpts and image previews.','本地检查结果、数字摘录与图片预览。');
   $('offline').hidden=$('drop').hidden=!!report;
   $('folder').hidden=!( 'webkitdirectory' in $('dir'));
   $('clear').hidden=!!report;
@@ -102,7 +104,13 @@ function pdfObject(pg,key){
   });
 }
 async function extract(file,doc){
-  if(!/\.pdf$/i.test(file.name)){
+  if(/\.(txt|tsv|csv)$/i.test(file.name)){
+    const content=await file.slice(0,4000000).text();
+    scanText(doc.stats,content,0,file.name.split('.').pop().toLowerCase());
+    if(file.size>4000000)doc.stats.limited=true;
+    return;
+  }
+  if(!doc.pdf){
     const bm=await createImageBitmap(file);
     try{add(doc,bm,1);}finally{bm.close();}
     return;
@@ -113,11 +121,17 @@ async function extract(file,doc){
     disableAutoFetch:true,stopAtErrors:true});
   try{
     const book=await task.promise;
-    for(let page=1;page<=book.numPages&&!cancelled&&!doc.limit;page++){
+    for(let page=1;page<=book.numPages&&!cancelled;page++){
       $('status').textContent=doc.name+' · '+page+' / '+book.numPages;
       let pg;
       try{
         pg=await book.getPage(page);
+        try{
+          const {items}=await pg.getTextContent();
+          const content=items.map(x=>x.str+(x.hasEOL?'\n':'')).join('');
+          scanText(doc.stats,content,page);
+        }catch{doc.stats.missed++;}
+        if(doc.limit||doc.only)continue;
         const {fnArray:fn,argsArray:args}=await pg.getOperatorList({annotationMode:lib.AnnotationMode.DISABLE});
         for(let k=0;k<fn.length&&!cancelled&&!doc.limit;k++){
           if(fn[k]!==ops.paintImageXObject && fn[k]!==ops.paintInlineImageXObject && fn[k]!==ops.paintImageXObjectRepeat)continue;
@@ -169,7 +183,7 @@ function examples(){
 function compare(){
   return new Promise((resolve,reject)=>{
     const url=moduleURL($('engine').textContent);
-    const worker=new Worker(url,{type:'module'});
+    const worker=new Worker(url);
     const finish=()=>{worker.terminate();URL.revokeObjectURL(url);runner=null;};
     runner=()=>{finish();resolve();};
     worker.onerror=()=>{finish();reject(Error('worker'));};
@@ -188,18 +202,22 @@ function compare(){
 }
 async function start(files,isDemo=false){
   if(busy||report)return;
-  const list=[...files].filter(f=>/\.(pdf|png|jpe?g|webp)$/i.test(f.name));
-  if(!list.length&&!isDemo){$('status').textContent=tr('Choose PDF, PNG, JPEG or WebP files.','请选择 PDF、PNG、JPEG 或 WebP 文件。');return;}
+  const only=$('statsOnly').checked;
+  const list=[...files].filter(f=>/\.(pdf|csv|txt|tsv)$/i.test(f.name)||(!only&&/\.(png|jpe?g|webp)$/i.test(f.name)));
+  if(!list.length&&!isDemo){$('status').textContent=tr('No supported files for this mode.','所选模式下没有支持的文件。');return;}
   reset();busy=true;demo=isDemo;cancelled=false;words();
   $('results').replaceChildren();$('progress').hidden=false;$('progress').max=list.length||1;$('progress').value=0;
   try{
-    if(demo)examples();
+    if(demo){if(!only)examples();statsDemo();}
     for(const f of list){
       if(cancelled)break;
       const d=makeDoc(f.webkitRelativePath||f.name);
       $('status').textContent=d.name;
-      if(images.length>=LIMIT||pixels>=PIXELS)d.limit=true;
-      else try{await extract(f,d);}catch(e){d.errors++;d.locked=e?.name==='PasswordException';}
+      d.pdf=/\.pdf$/i.test(f.name);
+      if(d.pdf||/\.(csv|tsv|txt)$/i.test(f.name))d.stats=newStats();
+      d.only=only||(!d.pdf&&!!d.stats);
+      if(!d.only&&(images.length>=LIMIT||pixels>=PIXELS))d.limit=true;
+      if(!d.limit||d.pdf)try{await extract(f,d);}catch(e){d.errors++;d.locked=e?.name==='PasswordException';}
       $('progress').value=docs.length;
       await nextFrame();
     }
@@ -214,15 +232,20 @@ async function start(files,isDemo=false){
   }
 }
 function coverage(d){
-  const parts=[d.count+tr(' images',' 张图片')];
+  const parts=d.only?[]:[d.count+tr(' images',' 张图片')];
+  if(d.stats){
+    if(d.pdf)parts.push(d.stats.pages+tr(' pages with text',' 页有文字'),d.stats.missed+tr(' pages missing text',' 页无可用文字'));
+    parts.push(d.stats.rows.length+tr(' checks',' 条复算'),d.stats.values.length+tr(' decimals',' 个小数'));
+    if(d.stats.limited)parts.push(tr('statistics truncated','统计已截断'));
+  }
   if(d.panels!=null)parts.push(d.panels+tr(' panel regions',' 个分图区域'));
   if(d.limit)parts.push(tr('batch limit reached','达到批次上限'));
   if(d.locked)parts.push(tr('password required','需要密码'));
   else if(d.errors)parts.push(d.errors+tr(' read errors',' 处读取失败'));
   if(d.skips)parts.push(d.skips+tr(' small images skipped',' 张小图跳过'));
-  if(!d.count)parts.push(tr('not checked','未检查'));
+  if(!d.count&&!d.only)parts.push(tr('no figure check','未检查图片'));
   else if(d.limit||d.errors||d.skips)parts.push(tr('partial','仅部分检查'));
-  return '<div class="line"><span>'+escapeHTML(d.name)+'</span><span class="'+(!d.count||d.limit||d.errors?'issue':'')+'">'+parts.join(' · ')+'</span></div>';
+  return '<div class="line"><span>'+escapeHTML(d.name)+'</span><span class="'+((!d.count&&!d.only)||d.limit||d.errors||d.stats?.limited||d.stats?.missed?'issue':'')+'">'+parts.join(' · ')+'</span></div>';
 }
 function side(im,box,label,angle=0){
   const [x,y,w,h]=box||[0,0,im.w,im.h];
@@ -327,10 +350,10 @@ function draw(){
   results.replaceChildren();
   if(failure==='engine')$('status').textContent=tr('Comparison failed. Try a smaller batch in a current desktop browser.','比对失败，请用新版桌面浏览器缩小批次重试。');
   else if(failure==='stopped')$('status').textContent=tr('Stopped. No results kept.','已停止，未保留结果。');
-  else if(!docs.length)$('status').textContent=tr('PDF · JPEG · PNG · WebP   /   Each scan replaces the previous results.','PDF · JPEG · PNG · WebP　/　新一轮检查会替换当前结果。');
-  else $('status').textContent=(demo?tr('Synthetic demo · ','合成示例 · '):'')+docs.length+tr(' files · ',' 个文件 · ')+images.length+tr(' extracted images · ',' 张已提取图片 · ')+docs.filter(d=>!d.count).length+tr(' files without usable images',' 个文件未提取到可用图片');
+  else if(!docs.length)$('status').textContent=tr('PDF · JPEG · PNG · WebP · TXT · CSV · TSV   /   Each scan replaces the previous results.','PDF · JPEG · PNG · WebP · TXT · CSV · TSV　/　新一轮检查会替换当前结果。');
+  else $('status').textContent=(demo?tr('Synthetic demo · ','合成示例 · '):'')+docs.length+tr(' files · ',' 个文件 · ')+images.length+tr(' extracted images · ',' 张已提取图片 · ')+docs.filter(d=>!d.count&&!d.only).length+tr(' failed image extractions',' 个文件未提取到可用图片');
   if(!docs.length)return;
-  results.innerHTML='<details '+((open??docs.some(d=>!d.count||d.errors||d.limit))?'open':'')+'><summary>'+tr('Coverage by file','逐份查看检查范围')+'</summary><div class="coverage">'+docs.map(coverage).join('')+'</div></details>';
+  results.innerHTML='<details '+((open??docs.some(d=>(!d.count&&!d.only)||d.errors||d.limit||d.stats?.limited||d.stats?.missed))?'open':'')+'><summary>'+tr('Coverage by file','逐份查看检查范围')+'</summary><div class="coverage">'+docs.map(coverage).join('')+'</div></details>';
   if(failure||!images.length)return;
   overview(results,expanded,selected);
   const n=hits.filter(m=>m.r+1e-7>=+$('slider').value/100).length;
@@ -350,10 +373,10 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.3.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.4.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
-  const data={zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
+  const data={settings:statSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
     images:images.map(({url,g,small,...im},i)=>({...im,url:used.includes(i)?url:''})),
     hits};
   const copy=new DOMParser().parseFromString(initial,'text/html');
@@ -364,7 +387,7 @@ $('save').onclick=()=>{
   download('BeforeYouCite-report.html','<!doctype html>\n'+copy.documentElement.outerHTML);
 };
 $('stop').onclick=()=>{cancelled=true;runner?.();task?.destroy().catch(()=>{});};
-$('clear').onclick=()=>{reset();words();draw();};
+$('clear').onclick=()=>{$('paste').value='';reset();words();draw();};
 $('lang').onclick=()=>{zh=!zh;words();draw();};
 $('slider').oninput=()=>{pageSize=10;draw();};
 $('reset').onclick=()=>{$('slider').value=92;draw();};
@@ -377,6 +400,6 @@ $('drop').ondragleave=()=>$('drop').classList.remove('over');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');start(e.dataTransfer.files);};
 if(report){
   ({docs,images,hits,saturated,demo,failure}=report);done=new Set(report.done);
-  $('slider').value=report.threshold;
+  $('slider').value=report.threshold;setStatSettings(report.settings);
 }
 words();draw();

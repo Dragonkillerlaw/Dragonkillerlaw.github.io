@@ -63,3 +63,29 @@ pre{white-space:pre-wrap;max-height:260px;overflow:auto}
 .overview .field img{cursor:default;max-height:none}
 .boundary{position:absolute;outline:2px solid #1bc7ae;box-shadow:0 0 0 3px #083c39;line-height:1.2;font:13px/1.25 monospace;text-align:left;text-indent:3px;color:white;text-shadow:0 1px 2px #000;background:linear-gradient(#083c39,#083c39) no-repeat 0 0/23px 17px;pointer-events:none}
 .inspect select{max-width:100%}
+.mode{display:block;font-size:14px;margin-top:14px}
+#pasteBox{border:0;margin:0;padding:0 0 18px;color:var(--deep)}
+#paste{display:block;resize:vertical;font:15px/1.5 Consolas,monospace;color:var(--ink);width:100%;padding:12px;border:1px solid #a7bdb5;border-radius:8px;margin:12px 0}
+#statsPanel{margin:16px 0 24px}
+#statsPanel h2{margin:0}
+#statCount{color:var(--warm);font-size:14px}
+.settings{margin-top:14px;font-size:14px;gap:10px 20px}
+.settings select,.settings input{background:white;border:1px solid #a7bdb5;border-radius:7px;padding:6px;font:inherit;color:var(--ink)}
+.settings input{width:80px;cursor:text}
+.statFile{margin:10px 0;padding:16px 20px;border:1px solid var(--line);border-radius:12px;background:white;overflow-wrap:anywhere}
+.statFile>summary{font-size:16px}
+.statFile h3{font-size:16px;margin:18px 0 6px}
+.dist{margin:12px 0 18px}
+.ending{margin:0;border:0;padding:0}
+.ending summary{padding:6px 0}
+.ending summary:hover{background:#f1f8f5}
+.freq{display:inline-grid;width:calc(100% - 24px);grid-template-columns:56px minmax(24px,1fr) minmax(175px,auto);gap:12px;align-items:center;vertical-align:middle;font-variant-numeric:tabular-nums}
+.track{background:#e6eeea;border-radius:6px;overflow:hidden;height:10px}
+.track span{display:block;height:100%;background:#168473}
+.tail,.number,.excerpt{font:15px/1.5 Consolas,monospace}
+.values{display:flex;gap:8px;flex-wrap:wrap;padding:6px 0 14px;max-height:300px;overflow:auto}
+.values p{width:100%;margin:0}
+.number{background:#f0f5f2;padding:5px 10px;border-radius:5px;font-size:14px}
+mark{background:#f9dfb6;color:#66320c}
+.checkRow{border-top:1px solid var(--line);padding:10px 0}
+@media(max-width:540px){.statFile{padding:11px}.freq{grid-template-columns:46px 1fr;gap:2px 10px}.freq>span:last-child{grid-column:2}.settings{gap:8px}.settings input{width:65px}}

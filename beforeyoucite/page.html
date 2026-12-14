@@ -4,24 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
-<title>BeforeYouCite · Figure review</title>
+<title>BeforeYouCite · Figure & statistics review</title>
 <link rel="icon" href="data:,">
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.3.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.4.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
- <div><div class="eyebrow">01 / FIGURE REVIEW</div>
+ <div><div class="eyebrow">FIGURES + STATISTICS</div>
  <h1 id="title"></h1><p id="sub"></p></div>
  <div id="drop">
  <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 14v-9h17l7 7v23h-5M29 5v8h7M5 16h23v26H5z"/><path d="M11 34l6-7 6 7m-6-7v12M10 21h12"/></svg>
  <div id="hint"></div>
  <div class="buttons"><button id="choose" class="primary"></button><button id="folder"></button><button id="demo"></button></div>
- <input hidden id="pick" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple>
+ <label class="mode"><input id="statsOnly" type="checkbox"> <span id="modeLabel"></span></label>
+ <input hidden id="pick" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.tsv" multiple>
  <input hidden id="dir" type="file" multiple webkitdirectory>
  </div>
 </section>
+<details id="pasteBox"><summary id="pasteTitle"></summary>
+ <textarea id="paste" rows="5" maxlength="2000000" spellcheck="false" aria-labelledby="pasteTitle"></textarea>
+ <div class="buttons"><select id="format" aria-labelledby="pasteTitle"><option value="text"></option><option value="tsv"></option><option value="csv"></option></select>
+ <button id="runText" class="primary"></button><button id="tryStats"></button></div>
+ <p id="pasteNote"></p></details>
 <div class="bar controls">
  <div class="threshold"><label for="slider" id="lbl"></label> <output id="val">0.92</output>
  <input id="slider" type="range" min="80" max="100" value="92" step="1">
@@ -30,6 +36,17 @@
 </div>
 <div role="status" id="status"></div>
 <progress hidden id="progress"></progress>
+<section id="statsPanel" hidden>
+ <div class="bar"><h2 id="statsTitle"></h2><span id="statCount" role="status"></span></div>
+ <div class="buttons settings">
+ <label><span id="widthLabel"></span> <select id="width"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+ <label><span id="nLabel"></span> <input type="number" id="minN" min="2" max="50000" value="20"></label>
+ <label><span id="shareLabel"></span> <input type="number" id="share" min="1" max="100" value="20"> %</label>
+ <label>α <select id="alpha"><option>0.01</option><option selected>0.05</option><option>0.10</option></select></label>
+ <button id="statsReset"></button></div>
+ <p id="statNote"></p>
+ <div id="statsOutput"></div>
+</section>
 <div id="results"></div>
 <details id="about"><summary id="how"></summary><p id="explain"></p></details>
 <footer>BeforeYouCite · <span id="foot"></span> · <details><summary>PDF.js 6.5.438 · Apache 2.0</summary><pre>Copyright Mozilla Foundation. Distributed as compressed modules in this file.
