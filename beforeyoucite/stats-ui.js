@@ -120,16 +120,33 @@ function drawTables(parent,doc,s){
 }
 function showTest(parent,doc,row,alpha){
   const state=statusAt(row,alpha);
-  const label={unknown:tr('Check method','核实方法'),changed:tr('Significance changes','显著性改变'),
+  const label={unknown:row.review?tr('Possible method difference','可能存在统计方法差异'):tr('Check method','核实方法'),changed:tr('Significance changes','显著性改变'),
     mismatch:tr('Recheck','建议复核'),ok:tr('Compatible','数值相容')}[state];
   const div=node('div',parent,'','checkRow');
-  node('span',div,where(doc,row.loc)+(row.endPage?'–'+row.endPage:'')+' · '+row.kind+' · '+label,state==='ok'?'meta':'issue');
+  node('span',div,where(doc,row.loc)+(row.endPage?'–'+row.endPage:'')+' · '+row.kind+' · '+label,['ok','unknown'].includes(state)?'meta':'issue');
   node('div',div,row.raw,'excerpt');
   if(row.repaired)node('div',div,tr('Interpreted df as ','自由度按以下数字复算 ')+row.repaired.join(', '),'meta');
   if(row.endPage)node('div',div,tr('Joined across pages. Verify against the PDF.','跨页拼接，请对照原文。'),'meta');
   if(row.expected!=null){
     const prob=x=>x===0?'< 1e-300':fmt(x);
-    node('div',div,tr('Recomputed p ≈ ','复算 p ≈ ')+prob(row.expected)+tr(' · Rounding interval ',' · 舍入区间 ')+prob(row.lo)+' – '+prob(row.hi),'meta');
+    const reasons={
+      possible:tr('A one-sided value fits. Verify the prespecified direction.','单侧计算可以解释原值，请核对事先设定的方向。'),
+      direction:tr('One-sided test. Check the direction in the paper.','文中提及单侧检验，请核实方向。'),
+      mixed:tr('Several methods mentioned. Verify which one applies.','附近有多种检验方法，请核实本条采用哪一种。'),
+      tost:tr('Check the equivalence bounds and both one-sided tests.','请核实等效界值和两次单侧检验。'),
+      adjusted:tr('Check corrections or resampling. Values below are unadjusted.','请核实多重比较校正或重抽样方法。下方是未经校正的参考值。')
+    };
+    if(row.review)node('div',div,reasons[row.review],'meta');
+    if(row.ref)node('div',div,tr('Method clue on page ','方法线索见第 ')+row.ref+tr('. Verify its scope.',' 页，请确认是否适用。'),'meta');
+    if(row.tails){
+      node('div',div,tr('Reference p · two-sided ','参考 p · 双侧 ')+prob(row.two??row.expected)+
+        tr(' · left ',' · 左尾 ')+prob(row.tails.left)+tr(' · right ',' · 右尾 ')+prob(row.tails.right),'meta');
+    }
+    if(!row.review&&row.tail!=='one'){
+      const basis={left:tr('Left','左尾'),right:tr('Right','右尾'),two:tr('Two-sided','双侧')};
+      node('div',div,(row.tails?basis[row.tail||'two']+' · ':'')+tr('Recomputed p ≈ ','复算 p ≈ ')+prob(row.expected)+tr(' · Rounding interval ',' · 舍入区间 ')+prob(row.lo)+' – '+prob(row.hi),'meta');
+    }else if(!row.tails)node('div',div,tr('Reference p ≈ ','参考 p ≈ ')+prob(row.expected),'meta');
+    if(row.tail==='one'&&state==='mismatch')node('div',div,tr('Neither one-sided result fits.','两个方向的单侧结果都与原文不符。'),'meta');
   }else if(row.near){
     const note=row.status==='ok'?(row.kind==='%'?tr('Possible count ','可能人数 '):tr('Possible sum ','可能总分 '))+row.total:
       tr('Nearest possible values ','相邻可行值 ')+row.near.map(x=>fmt(x)+(row.kind==='%'?'%':'')).join(' / ');
@@ -140,7 +157,7 @@ function renderStats(){
   const {width,minN,share,minDistinct,alpha}=statSettings();
   const result=$('statsOutput');
   result.replaceChildren();
-  let tableAlerts=0,flags=0,mismatches=0,total=0;
+  let tableAlerts=0,flags=0,mismatches=0,total=0,reviews=0;
   const files=[];
   for(const doc of docs){
     const s=doc.stats;
@@ -152,14 +169,18 @@ function renderStats(){
     const count=rows.filter(r=>r.status==='mismatch').length;
     const alerts=s.tables.filter(x=>x.bad).length;
     tableAlerts+=alerts;flags+=flagged;mismatches+=count;total+=rows.length;
-    files.push({doc,s,groups,rows,count,flagged,alerts});
+    const review=rows.filter(r=>r.status==='unknown').length;
+    reviews+=review;
+    files.push({doc,s,groups,rows,count,flagged,alerts,review});
   }
   $('statsPanel').hidden=!files.length;
   $('statCount').textContent=flags+tr(' groups flagged · ',' 组尾数集中 · ')+mismatches+' / '+total+tr(' reports to recheck',' 条报告数值不符')+' · '+tableAlerts+tr(' table checks to review',' 条表格提示');
-  files.sort((a,b)=>b.count+b.flagged+b.alerts-a.count-a.flagged-a.alerts);
-  batch(result,files,({doc,s,groups,rows,count,flagged,alerts})=>{
+  $('statCount').textContent+=' · '+reviews+tr(' pending review',' 条待核实方法');
+  files.sort((a,b)=>b.count+b.flagged+b.alerts-a.count-a.flagged-a.alerts||b.review-a.review);
+  batch(result,files,({doc,s,groups,rows,count,flagged,alerts,review})=>{
     const div=node('details',result,'','statFile');
     const heading=node('summary',div,doc.name);
+    if(review)node('span',heading,' · '+review+tr(' pending review',' 条待核实方法'),'meta');
     node('span',heading,'  ·  '+flagged+' / '+groups.length+tr(' groups flagged',' 组尾数集中')+'  ·  '+count+' / '+rows.length+tr(' mismatches',' 条不符')+(alerts?' · '+alerts+tr(' table alerts',' 条表格提示'):''),count||flagged||alerts?'issue':'meta');
     function fill(){
       if(!div.open||div.childElementCount>1)return;
@@ -172,8 +193,8 @@ function renderStats(){
       }else node('p',div,tr('No extracted decimals at this precision.','未提取到满足当前位数的小数。'));
       if(rows.length){
         node('h3',div,tr('Reported results','统计报告复算'));
-        node('p',div,tr('Two-sided t, r and Z, upper-tail F and χ². Verify corrections and test direction. GRIM assumes one integer per person. Percentages assume a fixed denominator. Both assume unweighted observations.',
-          't、r、Z 按双侧，F、χ² 按右尾。请核实检验方向和校正。GRIM 假设每人一个整数评分，百分比假设分母固定，均假设无加权。'));
+        node('p',div,tr('Compare both directions and two-sided p for t, r and Z. F and χ² use upper tails. Pending results are unclassified. Check the original methods. GRIM assumes one integer per person and percentages a fixed denominator. Both assume unweighted observations.',
+          't、r、Z 同时算双侧和两个单侧，F、χ² 按右尾。待核实项未判定对错，请查原文方法。GRIM 假设每人一个整数评分，百分比假设分母固定，均假设无加权。'));
         batch(div,rows,row=>showTest(div,doc,row,alpha));
       }else node('p',div,tr('No inline tests recognized.','没有识别到可复算的行内统计式。'));
     }

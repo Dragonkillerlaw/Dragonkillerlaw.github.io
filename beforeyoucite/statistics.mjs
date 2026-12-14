@@ -79,11 +79,56 @@ function pNumber(token){
   return {v:Number(v),half:margin(mantissa)*10**Number(exponent||0)};
 }
 const pending=new WeakMap();
+// Keep only method signals, per document. A general mention is a pointer for the
+// reader, never proof that every test in the paper used the same alternative.
+const methodMemory=new WeakMap();
+// "Fig. 2 left side" and "右侧面板" describe layout, not a test direction.
+const tailWords=/\b(?:(?:one|1|single|two|2|both)[\s‐‑-]*(?:tail(?:ed)?|sided)|(?:left|right|lower|upper)[\s‐‑-]*(?:tail(?:ed)?|sided(?=\s+(?:(?:paired|independent)\s+)?(?:[trz][ -]?)?(?:test|hypothesis|p[- ]?value))))\b|[单双](?:侧|尾)|[左右](?:尾|侧(?=(?:假设)?检验))/gi;
+function tailKind(word){
+  if(/^(?:left|lower|左)/i.test(word))return 'left';
+  if(/^(?:right|upper|右)/i.test(word))return 'right';
+  return /^(?:two|2|both|双)/i.test(word)?'two':'one';
+}
+function rememberMethods(s,text,page){
+  const mem=methodMemory.get(s)||{};
+  for(const m of text.matchAll(tailWords)){
+    const context=text.slice(Math.max(0,m.index-95),m.index+m[0].length+75).replace(/\s+/g,' ');
+    if(/power analysis|sample size|confidence interval|功效分析/i.test(context))continue;
+    if(!/tests?|hypothes|analys|p[- ]?values?|检验|假设|分析/i.test(context))continue;
+    const hint={tail:tailKind(m[0]),page,index:m.index};
+    const general=/(?:\ball (?:statistical |hypothesis )?(?:tests|analyses|p[- ]?values) (?:were |are |used )?(?:performed |conducted )?(?:using |as )?$|(?:所有|全部)(?:统计)?检验(?:均|皆)?(?:采用|为)?$)/i;
+    if(general.test(text.slice(Math.max(0,m.index-85),m.index).replace(/\s+/g,' ')))mem.general=hint;
+    mem[hint.tail]=hint;
+  }
+  methodMemory.set(s,mem);
+}
+function methodAt(s,m,page,prefix=''){
+  const before=prefix+m.input.slice(Math.max(0,m.index-450),m.index);
+  const end=m.index+m[0].length;
+  const after=m.input.slice(end,end+135);
+  // Do not transfer a neighbouring test's instructions to this result.
+  const left=before.split(/[。；;]|\.\s+(?=[A-Z])|\bp\s*[=<>≤≥]+\s*[\d.]+/i).at(-1);
+  const right=after.split(/[。；;]|\.\s+|\b(?:[tFrZ]\s*[(=]|post[- ]hoc)/i)[0];
+  const local=(left+' '+right).replace(/\s+/g,' ');
+  let special;
+  if(/\bTOST\b|equivalence (?:test|bound|limit)|two one[- ]sided|等效性检验/i.test(local))special='tost';
+  else if(/\b(?:adjusted|corrected|permutation|bonferroni|holm|fdr)\b|校正|置换/i.test(local))special='adjusted';
+  // A series of post-hoc comparisons may label only the first pairs.
+  else if((before.match(/\bbonferroni\b/gi)||[]).length>=2)special='posthoc';
+  const tails=new Set([...local.matchAll(tailWords)].map(x=>tailKind(x[0])));
+  if(tails.has('left')||tails.has('right'))tails.delete('one');
+  const mem=methodMemory.get(s)||{};
+  const earlier=h=>h&&(h.page<page||h.page===page&&h.index<m.index);
+  const general=earlier(mem.general)?mem.general:null;
+  const hint=[mem.one,mem.left,mem.right].filter(earlier).sort((a,b)=>b.page-a.page||b.index-a.index)[0];
+  return {special,tail:tails.size>1?'mixed':[...tails][0]||general?.tail,
+    ref:tails.size?undefined:(general||hint)?.page};
+}
 function acrossPage(s,text,page){
   const prev=pending.get(s);
   pending.delete(s);
   const end=text.slice(-155).match(/(?:^|[^\w])((?:(?:[Ftr]|[χx]2|χ²|chi[- ]?(?:square|2))\s*[(\[][^)\]\n]{1,60}[)\]]|z)\s*=\s*[+-]?\s*[\d.]+[,;，；]?)\s*$/i);
-  if(end)pending.set(s,{page,head:end[1]});
+  if(end)pending.set(s,{page,head:end[1],prefix:text.slice(0,end.index).slice(-450)});
   if(prev?.page!==page-1||s.rows.length>=2000)return;
   // Skip page furniture or an intervening table. Only a standalone continuation
   // at the beginning of a line can complete the last statistic on the previous page.
@@ -93,12 +138,12 @@ function acrossPage(s,text,page){
   const joined=prev.head+' '+start.slice(cont.index,cont.index+120);
   const m=joined.matchAll(testRE).next().value;
   if(m&&m.index===0){
-    s.rows.push({...checkTest(m),loc:prev.page,endPage:page});
+    s.rows.push({...checkTest(m,methodAt(s,m,prev.page,prev.prefix)),loc:prev.page,endPage:page});
     const v=s.values.at(-1);
     if(v?.loc===prev.page&&prev.head.replace(/[,;，；]$/,'').endsWith(v.value))s.values.pop();
   }
 }
-function checkTest(m){
+function checkTest(m,method){
   const [,symbol,df1,df2,z,value,op,p]=m;
   const kind=z?'Z':symbol.length>1?'χ²':symbol.toLowerCase()==='f'?'F':symbol.toLowerCase();
   const repair=v=>v?Number(v.replace(/[lI]/g,'1')):NaN;
@@ -116,18 +161,61 @@ function checkTest(m){
   const expected=calc(Math.abs(x));
   if(![lo,hi,expected].every(Number.isFinite)||lo>hi+1e-10)return row;
   Object.assign(row,{lo,hi,expected});
-  const context=m.input.slice(Math.max(0,m.index-90),m.index+m[0].length+65);
-  if(/one[- ]?(?:tail|side)|single[- ]tail|adjusted|corrected|permutation|bonferroni|单侧|单尾|校正|置换/i.test(context))return row;
-  const err=Math.max(reported,lo)*2e-12;
-  const less=['<','≤','<='].includes(op);
-  const ok=op==='='?lo<=reported+half+err&&hi>=reported-half-err:
-    less?(op==='<'?lo<reported:lo<=reported+err):(op==='>'?hi>reported:hi>=reported-err);
-  row.status=ok?'ok':'mismatch';
+  function fits(l,h){
+    const err=Math.max(reported,l)*2e-12;
+    const less=['<','≤','<='].includes(op);
+    return op==='='?l<=reported+half+err&&h>=reported-half-err:
+      less?(op==='<'?l<reported:l<=reported+err):(op==='>'?h>reported:h>=reported-err);
+  }
   row.op=op;row.p=reported;
+  const ok=fits(lo,hi);
+  const {tail,ref,special}=method;
+  if(['t','r','Z'].includes(kind)){
+    // Evaluate both signed endpoints, including intervals that straddle zero.
+    const right=v=>v<0?1-calc(-v)/2:calc(v)/2;
+    const bound=kind==='r'?1:Infinity;
+    const lowX=Math.max(-bound,x-margin(value)),highX=Math.min(bound,x+margin(value));
+    const min=right(highX),max=right(lowX);
+    const pRight=right(x);
+    row.tails={left:x<0?expected/2:1-expected/2,right:pRight};
+    const leftLo=right(-lowX),leftHi=right(-highX);
+    const leftFits=fits(leftLo,leftHi),rightFits=fits(min,max);
+    if(special==='tost'||special==='adjusted'||tail==='mixed'){
+      row.review=special||'mixed';
+      return row;
+    }
+    if(special==='posthoc'&&!ok&&reported>=lo&&op==='='){
+      row.review='adjusted';
+      return row;
+    }
+    if(tail){row.tail=tail;row.ref=ref;}
+    if(tail==='left'||tail==='right'){
+      Object.assign(row,tail==='left'?{lo:leftLo,hi:leftHi}:{lo:min,hi:max});
+      row.two=expected;
+      row.expected=row.tails[tail];
+      row.status=(tail==='left'?leftFits:rightFits)?'ok':'mismatch';
+      return row;
+    }
+    // An alternative fitting the numbers cannot establish the intended direction.
+    // A large opposite tail alone would explain almost any "p > ..." by chance.
+    if(tail!=='two'&&(tail==='one'||!ok&&!['>','≥','>='].includes(op))&&(leftFits||rightFits)){
+      row.review=tail==='one'?'direction':'possible';
+      row.ref=ref;
+      return row;
+    }
+    if(tail==='one'){
+      row.status='mismatch'; // neither directional interval fits
+      return row;
+    }
+  }else if(special==='adjusted'){
+    row.review='adjusted';
+    return row;
+  }
+  row.status=ok?'ok':'mismatch';
   return row;
 }
 export function statusAt(row,alpha){
-  if(row.status!=='mismatch'||!row.op)return row.status;
+  if(row.status!=='mismatch'||!row.op||row.tail==='one')return row.status;
   const {lo,hi,p,op}=row;
   const sig=op==='='?p<alpha:['<','≤','<='].includes(op)?
     (p<alpha||(op==='<'&&p===alpha)?true:null):p>=alpha?false:null;
@@ -171,6 +259,7 @@ export function scanText(s,input,page=0,format='text'){
   s.pages++;
   if(s.limited)return;
   if(page)acrossPage(s,text,page);
+  rememberMethods(s,text,page);
   scanTables(s,text,page,format,fields);
   let index=0,line=1;
   function location(i){
@@ -181,7 +270,7 @@ export function scanText(s,input,page=0,format='text'){
   const chunks=[];let offset=0;
   for(const m of text.matchAll(testRE)){
     if(s.rows.length>=2000){s.limited=true;break;}
-    s.rows.push({...checkTest(m),loc:location(m.index)});
+    s.rows.push({...checkTest(m,methodAt(s,m,page)),loc:location(m.index)});
     chunks.push(text.slice(offset,m.index),m[0].replace(/[^\n]/g,' '));offset=m.index+m[0].length;
   }
   index=0;line=1;

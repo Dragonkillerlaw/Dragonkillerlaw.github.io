@@ -1,8 +1,13 @@
-BeforeYouCite · Statistics in v0.5.0
+BeforeYouCite · Statistics in v0.6.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 
 Reading the results
+
+- In v0.6.0, method review is counted separately. A pending result has no classification and cannot trigger a significance-change label. Its reference values are unadjusted. Check the hypothesis, direction, exact test and correction in the paper.
+- For t, r and Z the reader computes both signed one-sided tails and the two-sided p. It uses local direction labels first and recognizes some earlier declarations such as “all tests were two-sided”. A prior mention of one-sided tests can supply a page reference. A different experiment on the same page may use a different method.
+- Without an explicit direction, a plausible one-sided explanation for a two-sided discrepancy leads to review. A large opposite tail on its own provides little information for a greater-than inequality, so this fallback excludes such inequalities. Explicitly two-sided results still have to agree with the two-sided calculation. If one-sided testing is specified without direction and neither direction fits, the result still receives a numeric prompt.
+- Nearby equivalence, adjustment and permutation cues can also lead to review. The app cannot reconstruct the equivalence margins or the family of comparisons. Text cues can be missed or attributed to the wrong test. A matching alternative does not establish a prespecified hypothesis.
 
 - Inline checks show the extracted statement, page or line, recalculated p and rounding interval. Degrees of freedom that look like a misread 1 are interpreted in the df field only. A test at the end of a page may be joined to a standalone p expression near the start of the next page. Check these joins and repaired values against the source.
 - For legacy mathematical fonts the reader consults the glyph names in that specific font. It does not assume that control characters mean the same thing in every file. Image-only PDFs, unfamiliar encodings and nonstandard layouts may have no usable text.
@@ -30,7 +35,16 @@ For plain text and PDF text the reader recognizes several layouts.
 
 The app processes text in extraction order. It cannot recover every visual table, supplementary workbook or analysis method. A suggested review is a request to verify arithmetic or context. No inference about intent is supported.
 
-Regression sample
+Paired regression check in v0.6.0
+
+Both versions scanned the same 59 SHA-256 matched PDFs (1,062 pages) locally in Chrome, in statistics-only mode with the defaults below. All 607 inline expressions and 624 table checks matched across versions. These convenience samples informed development.
+
+- A challenge set of 25 PLOS ONE articles deliberately included directional tests. Before running v0.5.0, 64 compatible t results in 17 papers were identified. Of those, 14 were recomputed from participant or observation data, 5 from published script inputs and 45 checked from the reported statistic, method and display precision. Four unresolved candidates were excluded. Numeric alerts fell from 18/64 to 0/64. All 18 moved to method review. Pending results rose from 8 to 27 and compatible classifications fell from 38 to 37. In the raw data subset, one alert moved to review.
+- In four additional articles, both versions matched 122 preselected count and percentage pairs without an alert. Other table entries were outside the labeled set.
+- All four known inline discrepancies from the earlier sample (two F and two chi-square results in two PDFs) remained flagged, as did six selected table prompts in five papers. These table prompts require checking assumptions. The four discrepancies do not measure sensitivity to incorrect directional tests.
+- Across the full batch, numeric prompts fell from 78 to 56 while pending results rose from 17 to 39. The total requiring attention stayed at 95. Table and decimal results were unchanged. These counts are unsuitable for estimating population error rates.
+
+Earlier regression sample
 
 The v0.4.0 to v0.5.0 comparison reused 30 SHA-256 matched PDFs (522 pages) in a local Chrome session. The first 10 were selected from PubPeer discussions and include method questions and a format control. The other 20 were a convenience sample of PLOS ONE working-memory papers from 2020–2024. No PDF was manually cleaned. Statistics-only mode used alpha .05, a two-digit ending, minimum n of 20 and minimum share of 20%. The new distinct-value minimum was 3.
 

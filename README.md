@@ -1,4 +1,4 @@
-BeforeYouCite · v0.5.0
+BeforeYouCite · v0.6.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -15,6 +15,9 @@ Getting started
 5. Mark reviewed pairs and export a portable, interactive HTML report before closing the page. To run without an internet connection, choose “Save offline app” and open that file locally.
 
 Statistics / 统计复核
+
+- v0.6.0 compares two-sided and directional p-values for t, r and Z. Method questions are listed separately from numeric inconsistencies. A matching alternative alone does not identify the intended test.
+- 新版分别列出「数值不符」和「待核实方法」。单侧能解释原值时，请先核对论文方法、方向及多重比较校正。方法线索中的页码只供定位。待核实项仍需人工阅读。
 
 - Select a decimal ending to see the printed numbers with page or line references. By default, a group needs at least 20 numbers and at least 20% sharing the last two digits across three or more distinct values to receive a prompt. Inspect all endings even below the threshold. These starting values have no calibrated error rate.
 - 默认按文件、小数位数和百分号分组，CSV / TSV 还按列分开。末尾可选 1–4 位，保留末尾零。例子中 3.72 与 3.720 分属不同精度。每个尾数可展开查看原数。阈值影响提示，不隐藏其他尾数。

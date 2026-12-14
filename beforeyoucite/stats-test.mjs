@@ -1,6 +1,47 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {newStats,scanText,pdfText,suffixGroups} from './statistics.mjs';
+import {newStats,scanText,pdfText,suffixGroups,statusAt} from './statistics.mjs';
+
+test('figure positions do not set the statistical alternative',()=>{
+  const s=newStats();
+  scanText(s,'Fig 5 left side, left panel, t(39)=0.128, p=.449. 右侧面板 Z=-1.96,p=.050。Right-sided test Z=1.96,p=.025');
+  assert.deepEqual(s.rows.map(r=>[r.tail,r.status]),[[undefined,'unknown'],[undefined,'ok'],['right','ok']]);
+});
+
+test('directional alternatives are signed, rounded and separate from mismatches',()=>{
+  const s=newStats();
+  scanText(s,'t(44)=3.18, p=.001. Next t(104)=1.64, p=.95, 1-tailed. Left-tailed Z=-1.96, p=.025. Right-tailed r(18)=.50, p=.0124.');
+  assert.deepEqual(s.rows.map(x=>x.status),['unknown','unknown','ok','ok']);
+  assert.equal(s.rows[0].review,'possible');
+  assert.equal(s.rows[1].review,'direction');
+  assert.ok(Math.abs(s.rows[1].tails.left-.9479867)<1e-6);
+  assert.ok(Math.abs(s.rows[2].expected-.0249979)<1e-6);
+  assert.ok(Math.abs(s.rows[3].tails.right-.0123848)<1e-6);
+});
+test('previous methods page, local exceptions, and independent documents',()=>{
+  const s=newStats();
+  scanText(s,'Statistical methods\nAll tests were two-sided.',1);
+  scanText(s,'Results. t(10)=2.228,p=.025. For a one-tailed test t(10)=2.228,p=.025.',5);
+  assert.deepEqual(s.rows.map(x=>[x.status,x.ref]),[['mismatch',1],['unknown',undefined]]);
+  const u=newStats();
+  scanText(u,'t(10)=2.228,p=.025',5);
+  assert.equal(u.rows[0].review,'possible');
+  scanText(u,'We used one-sided paired t-tests.',6);
+  scanText(u,'t(10)=2.228,p=.025',8);
+  assert.equal(u.rows.at(-1).ref,6);
+});
+test('equivalence and correction prompts never become significance changes',()=>{
+  const s=newStats();
+  scanText(s,'Equivalence test t(38)=-1.812,p=.039. Bonferroni t(39)=2.982,p=.015. 普通双侧检验 t(38)=-1.812,p=.039');
+  assert.deepEqual(s.rows.map(x=>x.review),['tost','adjusted',undefined]);
+  assert.deepEqual(s.rows.map(x=>statusAt(x,.05)),['unknown','unknown','changed']);
+});
+test('unexplained errors stay visible even when one tail is suggested',()=>{
+  const s=newStats();
+  scanText(s,'单侧检验 t(32)=1.352,p=.001。双侧检验 t(18)=-0.12,p=.09。Z=4.50,p>.05。右尾检验 Z=-1.96,p=.025。F(3,133)=2.37,p=.09');
+  assert.ok(s.rows.length===5&&s.rows.every(r=>r.status==='mismatch'));
+  assert.ok(s.rows[3].expected>.97);
+});
 
 test('symbol subsets use their own glyph names, not global character codes',()=>{
   const fonts=new Map(['H11021','H11022'].map((name,i)=>[i,{name:'Universal-GreekwithMathPi',differences:new Map([[3,name]])}]));
