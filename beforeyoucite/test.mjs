@@ -64,3 +64,35 @@ test('striped chart bars do not count as repeated local evidence',()=>{
   }
   assert.deepEqual(scan([a]).hits,[]);
 });
+
+function twoPanels(seed){
+  const a=sample(seed),src=a.g.slice();
+  a.g.fill(255);
+  for(let y=0;y<44;y++)for(let x=0;x<132;x++){
+    const v=src[(y>>1)*192+(x>>1)];
+    a.g[(y+12)*192+29+x]=v;
+    a.g[(y+80)*192+160-x]=v+20;
+  }
+  return a;
+}
+test('detect separated panels even with no accepted local keypoints',()=>{
+  const a=twoPanels(75),{hits,panels}=scan([a]);
+  assert.equal(panels[0].length,2);
+  const pair=hits.find(m=>m.panel);
+  assert.deepEqual(pair.panel,[1,2]);
+  assert.ok(pair.t===1&&pair.r>.999&&pair.boxA[1]<60&&pair.boxB[1]>=80);
+});
+test('compare panels across files, keep original coordinates',()=>{
+  const a=twoPanels(76),b=twoPanels(77);
+  for(let y=0;y<44;y++)for(let x=0;x<132;x++)
+    b.g[(y+80)*192+29+x]=a.g[(y+12)*192+29+x];
+  const hit=scan([a,b]).hits.find(m=>m.a===0&&m.b===1&&m.panel&&m.t===0);
+  assert.ok(hit&&hit.r>.999&&hit.boxA[1]<60&&hit.boxB[1]>75);
+});
+test('a common stripe layout alone is insufficient',()=>{
+  const a=twoPanels(321);
+  for(let y=0;y<44;y++)for(let x=0;x<132;x++){
+    a.g[(y+12)*192+29+x]=a.g[(y+80)*192+29+x]=200-Math.round(154*Math.exp(-((y-21)**2)/20));
+  }
+  assert.equal(scan([a]).hits.length,0);
+});

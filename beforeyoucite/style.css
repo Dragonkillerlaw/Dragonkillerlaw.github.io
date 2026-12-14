@@ -58,3 +58,8 @@ pre{white-space:pre-wrap;max-height:260px;overflow:auto}
 [hidden]{display:none!important}
 @media(max-width:760px){#intro{grid-template-columns:1fr;gap:12px;padding:24px 0}#slider{width:110px}button{padding:8px 10px}.card{padding:12px}.pair{gap:6px}.field{padding:2px}nav{gap:4px}.label{font-size:13px}.inspect canvas{width:112px;height:112px}}
 @media print{nav,.controls,#intro,.card button,#about,footer{display:none}}
+
+.overview select{max-width:100%;margin-top:4px}
+.overview .field img{cursor:default;max-height:none}
+.boundary{position:absolute;outline:2px solid #1bc7ae;box-shadow:0 0 0 3px #083c39;line-height:1.2;font:13px/1.25 monospace;text-align:left;text-indent:3px;color:white;text-shadow:0 1px 2px #000;background:linear-gradient(#083c39,#083c39) no-repeat 0 0/23px 17px;pointer-events:none}
+.inspect select{max-width:100%}

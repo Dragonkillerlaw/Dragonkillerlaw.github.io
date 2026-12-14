@@ -275,8 +275,130 @@ function separated(hits){
   }
   return out;
 }
+// Rectangular photo/strip proposals. Grow connected interiors, not strokes
+// from labels. Keep the original image intact for the independent local scan.
+export function splitPanels({w,h,g}){
+  const mask=new Uint8Array(w*h),queue=new Int32Array(w*h),out=[];
+  for(let y=1;y<h-1;y++){
+    let prev=0,last=0;
+    for(let x=0;x<w;x++){
+      const k=y*w+x, col=(g[k-w]<248)+(g[k]<248)+(g[k+w]<248);
+      if(col+prev+last>=7)mask[k-1]=1;
+      prev=last;last=col;
+    }
+  }
+  for(let start=w;start<mask.length-w;start++){
+    if(!mask[start])continue;
+    let l=w,r=0,u=h,d=0,n=1;
+    mask[start]=0;queue[0]=start;
+    for(let a=0;a<n;a++){
+      const k=queue[a],x=k%w,y=k/w|0;
+      if(x<l)l=x;if(x>r)r=x;if(y<u)u=y;if(y>d)d=y;
+      if(mask[k-1]){queue[n++]=k-1;mask[k-1]=0;}
+      if(mask[k+1]){queue[n++]=k+1;mask[k+1]=0;}
+      if(mask[k-w]){queue[n++]=k-w;mask[k-w]=0;}
+      if(mask[k+w]){queue[n++]=k+w;mask[k+w]=0;}
+    }
+    const W=r-l+1,H=d-u+1;
+    if(n<600||Math.min(W,H)<14||Math.max(W,H)<36||n<.42*W*H)continue;
+    const rows=new Int32Array(H),cols=new Int32Array(W);
+    for(let i=0;i<n;i++){
+      const k=queue[i];rows[(k/w|0)-u]++;cols[k%w-l]++;
+    }
+    // Trim thin attached captions and leaders using both projections.
+    const left=cols.findIndex(v=>v>=.43*H),right=cols.findLastIndex(v=>v>=.43*H);
+    const top=rows.findIndex(v=>v>=.43*W),bottom=rows.findLastIndex(v=>v>=.43*W);
+    if(left<0||top<0)continue;
+    const x=l+left,y=u+top,bw=right-left+1,bh=bottom-top+1;
+    if(Math.min(bw,bh)<14||Math.max(bw,bh)<36||bw*bh<1100||bh>3.5*bw||
+       Math.max(bw,bh)>18*Math.min(bw,bh)||bw*bh>.9*w*h)continue;
+    let paper=0,black=0,tones=0;
+    const hist=new Uint32Array(16);
+    for(let j=y;j<y+bh;j++)for(let i=x;i<x+bw;i++){
+      const value=g[j*w+i];
+      if(value>=249)paper++;
+      if(value<8)black++;
+      hist[value>>4]++;
+    }
+    for(const count of hist)if(count>.008*bw*bh)tones++;
+    if(tones<4||paper>.27*bw*bh||black>.48*bw*bh)continue;
+    out.push([x,y,bw,bh]);
+  }
+  return out.sort((a,b)=>b[2]*b[3]-a[2]*a[3]);
+}
+const mini=orders(8),dense=orders(40);
+function interior(im,rect){
+  const [x,y,w,h]=rect;
+  // For long horizontal strips center the window on the strongest band row.
+  // Suppress uniform margins while preserving the order of lanes.
+  if(w<3*h)return [x+.07*w,y+.07*h,.86*w,.86*h];
+  const row=new Float32Array(h);
+  let high=0,low=255;
+  for(let j=0;j<h;j++){
+    let v=0;
+    for(let i=0;i<w;i++)v+=im.g[(y+j)*im.w+x+i];
+    v/=w;row[j]=v;high=Math.max(high,v);low=Math.min(low,v);
+  }
+  let v=0,mass=0;
+  for(let j=0;j<h;j++){
+    const weight=Math.max(0,high-row[j]-.25*(high-low));
+    v+=weight*(j+.5);mass+=weight;
+  }
+  const c=Math.max(.33*h,Math.min(.67*h,mass?v/mass:h*.5));
+  return [x+.035*w,y+c-.33*h,.93*w,.66*h];
+}
+function grid(im,rect,n){
+  const [x,y,w,h]=rect,a=new Float32Array(n*n);
+  // Average subpixels when scaling down to avoid aliasing small structures.
+  const nx=Math.min(6,Math.ceil(w/n)),ny=Math.min(6,Math.ceil(h/n));
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    let v=0;
+    for(let r=0;r<ny;r++)for(let c=0;c<nx;c++)
+      v+=sample(im.g,im.w,x+(i+(c+.5)/nx)*w/n-.5,y+(j+(r+.5)/ny)*h/n-.5);
+    a[j*n+i]=v/(nx*ny);
+  }
+  return a;
+}
+function detail(g){
+  const a=new Float32Array(1600);
+  for(let j=2;j<38;j++)for(let i=2;i<38;i++){
+    const k=j*40+i;
+    a[k]=g[k]-(g[k-2]+g[k+2]+g[k-80]+g[k+80])/4;
+  }
+  return normalize(a,1.2);
+}
+// Remove the average row and column profiles. Similar loading patterns and
+// chart axes alone are poor evidence that two rasters share fine structure.
+function residual(g){
+  const rows=new Float32Array(40),cols=new Float32Array(40);
+  for(let k=0;k<1600;k++){rows[k/40|0]+=g[k]/40;cols[k%40]+=g[k]/40;}
+  return normalize(g.map((v,k)=>v-rows[k/40|0]-cols[k%40]),3);
+}
+function describePanel(im,rect,b,id){
+  const box=interior(im,rect),g=grid(im,box,40);
+  const d=normalize(g,7),edges=detail(g),key=normalize(grid(im,box,8),2);
+  const texture=residual(g);
+  if(!texture||!d||!edges||!key)return null;
+  return {b,id,box,d,edges,key,texture,aspect:box[2]/box[3]};
+}
+function matchPanel(p,q){
+  let best=null;
+  for(let t=0;t<8;t++){
+    const ratio=(t&4?1/p.aspect:p.aspect)/q.aspect;
+    if(ratio<.70||ratio>1.43||dot(p.key,q.key,mini[t])<.56)continue;
+    const r=dot(p.d,q.d,dense[t]);
+    if(r<.8||best&&r<=best.r)continue;
+    const edge=dot(p.edges,q.edges,dense[t]);
+    const texture=dot(p.texture,q.texture,dense[t]);
+    const strip=Math.max(p.aspect,q.aspect)>3;
+    if(strip?(edge<.72||texture<.84):(edge<.47||texture<.60))continue;
+    best={a:p.b,b:q.b,t,r,edge,texture,panel:[p.id,q.id],boxA:p.box,boxB:q.box};
+  }
+  return best;
+}
+
 export function scan(images,progress=()=>{}){
-  const hits=[],index=new Map(),thumbs=images.map(im=>normalize(im.small));
+  const panels=[],pool=[],hits=[],index=new Map(),thumbs=images.map(im=>normalize(im.small));
   let saturated=false;
   for(let b=0;b<images.length;b++){
     const B=images[b],whole=new Set(),bins=new Map();
@@ -291,6 +413,26 @@ export function scan(images,progress=()=>{}){
         if(r>=.8&&(!best||best.r<r))best={a,b,t,r,boxA:null,boxB:null};
       }
       if(best){hits.push(best);if(best.r>=.97)whole.add(a);}
+    }
+    const rects=splitPanels(B),accepted=[];
+    panels.push(accepted);
+    for(const rect of rects){
+      if(accepted.length>=64||pool.length>=1800){saturated=true;break;}
+      const q=describePanel(B,rect,b,accepted.length+1);
+      if(!q)continue;
+      accepted.push(rect);
+      for(const p of pool){
+        if(whole.has(p.b))continue;
+        const candidate=matchPanel(p,q);
+        if(candidate){
+          hits.push(candidate);
+          if(hits.length>=10000){
+            hits.sort((a,b)=>b.r-a.r);
+            hits.length=5000;saturated=true;
+          }
+        }
+      }
+      pool.push(q);
     }
     for(const s of [1,Math.SQRT2,2,Math.sqrt(6.4)]){
       if(Math.min(B.w,B.h)<Math.max(34,s*32))continue;
@@ -336,7 +478,7 @@ export function scan(images,progress=()=>{}){
     for(const pair of byPair.values())hits.push(...separated(pair));
     progress(b+1);
   }
-  return {hits:hits.sort((a,b)=>b.r-a.r).slice(0,5000),saturated:saturated||hits.length>5000};
+  return {panels,hits:hits.sort((a,b)=>b.r-a.r).slice(0,5000),saturated:saturated||hits.length>5000};
 }
 if(typeof self!=='undefined' && typeof document==='undefined'){
   self.onmessage=e=>self.postMessage(scan(e.data,n=>self.postMessage({n})));

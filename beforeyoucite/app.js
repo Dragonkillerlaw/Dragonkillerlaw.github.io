@@ -21,7 +21,7 @@ function words(){
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset to 0.92','恢复 0.92'),
     stop:tr('Stop','停止'),clear:tr('Clear','清空'),save:tr('Export report','导出报告'),
     how:tr('How to interpret these results','如何理解检查结果'),
-    explain:tr('Start at 0.92. The slider filters by the highest grayscale correlation in a match. Check captions, controls and credits. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','建议从 0.92 开始。滑块按每组最高灰度相关系数筛选。请回原文核对图注、共用对照和来源。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。'),
+    explain:tr('Start at 0.92. The slider filters by the highest grayscale correlation in a match. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','建议从 0.92 开始。滑块按每组最高灰度相关系数筛选。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。'),
     foot:tr('Local figure screening · No uploads','本地图片初筛 · 文件不上传')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
@@ -156,6 +156,15 @@ function examples(){
   const b=canvas(240,390),other=b.getContext('2d');
   other.translate(240,0);other.rotate(Math.PI/2);other.drawImage(a,0,0);
   add(makeDoc('Sample-B.png'),b,1);
+  const c=canvas(380,152),pan=c.getContext('2d');
+  pan.fillStyle='white';pan.fillRect(0,0,c.width,c.height);
+  pan.fillStyle='#dde4e1';pan.fillRect(20,18,340,48);
+  for(let i=0;i<6;i++){
+    pan.fillStyle='rgba(21,54,55,'+(.25+.7*rand())+')';
+    pan.beginPath();pan.ellipse(48+56*i,41+rand()*6,18+rand()*7,4+rand()*6,rand()*.2,0,Math.PI*2);pan.fill();
+  }
+  pan.translate(380,0);pan.scale(-1,1);pan.drawImage(c,20,18,340,48,20,86,340,48);
+  add(makeDoc('Sample-C.png'),c,1);
 }
 function compare(){
   return new Promise((resolve,reject)=>{
@@ -166,7 +175,12 @@ function compare(){
     worker.onerror=()=>{finish();reject(Error('worker'));};
     worker.onmessage=({data})=>{
       if(data.n){$('progress').value=data.n;return;}
-      hits=data.hits;saturated=data.saturated;finish();resolve();
+      hits=data.hits;saturated=data.saturated;
+      images.forEach((im,i)=>{
+        im.panels=data.panels[i];
+        const doc=docs[im.doc];doc.panels=(doc.panels||0)+im.panels.length;
+      });
+      finish();resolve();
     };
     const list=images.map(({w,h,g,small})=>({w,h,g,small}));
     worker.postMessage(list,list.flatMap(im=>[im.g.buffer,im.small.buffer]));
@@ -201,6 +215,7 @@ async function start(files,isDemo=false){
 }
 function coverage(d){
   const parts=[d.count+tr(' images',' 张图片')];
+  if(d.panels!=null)parts.push(d.panels+tr(' panel regions',' 个分图区域'));
   if(d.limit)parts.push(tr('batch limit reached','达到批次上限'));
   if(d.locked)parts.push(tr('password required','需要密码'));
   else if(d.errors)parts.push(d.errors+tr(' read errors',' 处读取失败'));
@@ -212,7 +227,7 @@ function coverage(d){
 function side(im,box,label,angle=0){
   const [x,y,w,h]=box||[0,0,im.w,im.h];
   const mark=box?'<span class="box" style="left:'+100*x/im.w+'%;top:'+100*y/im.h+'%;width:'+100*w/im.w+'%;height:'+100*h/im.h+'%;transform:rotate('+angle+'deg)"></span>':'';
-  return '<div><div class="label">'+label+' · '+escapeHTML(docs[im.doc].name)+'</div><div class="field"><div><img alt="'+label+'" src="'+im.url+'">'+mark+'</div></div><div class="meta">'+tr('Page ','页 ')+im.page+' · '+tr('Image ','图片 ')+im.id+' · '+im.w+' × '+im.h+(box?' · ('+x+', '+y+')':'')+'</div></div>';
+  return '<div><div class="label">'+label+' · '+escapeHTML(docs[im.doc].name)+'</div><div class="field"><div><img alt="'+label+'" src="'+im.url+'">'+mark+'</div></div><div class="meta">'+tr('Page ','页 ')+im.page+' · '+tr('Image ','图片 ')+im.id+' · '+im.w+' × '+im.h+(box?' · ('+Math.round(x)+', '+Math.round(y)+')':'')+'</div></div>';
 }
 const trans=[[1,0,0,1],[-1,0,0,1],[1,0,0,-1],[-1,0,0,-1],[0,1,1,0],[0,1,-1,0],[0,-1,1,0],[0,-1,-1,0]];
 function card(m,id){
@@ -220,19 +235,27 @@ function card(m,id){
   const scope=a.doc!==b.doc?tr('Across files','跨文件'):m.a===m.b?tr('Within one image','同图内部'):tr('Within file','同一文件');
   const transform=(zh?['原方向','左右翻转','上下翻转','旋转 180°','主对角镜像','顺时针 90°','逆时针 90°','副对角镜像']:['Unchanged','Horizontal flip','Vertical flip','180°','Diagonal flip','90° clockwise','90° counterclockwise','Anti-diagonal flip'])[m.t];
   const regions=[[m.boxA,m.boxB,m.r],...(m.evidence||[])];
-  const size=m.boxA?tr('Local ','局部 ')+Math.round(m.boxA[2])+' → '+Math.round(m.boxB[2])+' px':tr('Whole image','整图');
+  const size=m.panel?tr('Panel ','分图 ')+m.panel[0]+' ↔ '+m.panel[1]:m.boxA?tr('Local ','局部 ')+Math.round(m.boxA[2])+' → '+Math.round(m.boxB[2])+' px':tr('Whole image','整图');
   const rotation=m.deg?(m.deg>0?tr(' + CW ',' + 顺时针 '):tr(' + CCW ',' + 逆时针 '))+Math.abs(m.deg)+'°':'';
-  const picker=m.boxA?'<label>'+tr('Location ','核对位置 ')+'<select>'+regions.map((p,i)=>'<option>'+(i+1)+' / '+regions.length+' · r = '+p[2].toFixed(4)+'</option>').join('')+'</select></label><br>':'';
+  const picker=m.panel?'<div class="meta">'+tr('Edge correlation ','边缘相关 ')+m.edge.toFixed(3)+tr(' · Residual correlation ',' · 去除行列趋势后 ')+m.texture.toFixed(3)+'</div>':m.boxA?'<label>'+tr('Location ','核对位置 ')+'<select>'+regions.map((p,i)=>'<option>'+(i+1)+' / '+regions.length+' · r = '+p[2].toFixed(4)+'</option>').join('')+'</select></label><br>':'';
   el.className='card';
   el.innerHTML='<div class="bar"><span>'+scope+' · '+size+' · '+transform+rotation+'</span><span class="score">r = '+m.r.toFixed(4)+'</span></div><div class="pair"></div><div class="inspect"><canvas width="200" height="200"></canvas><div>'+picker+tr('Compare aligned areas','对齐区域叠加比较')+'<br>A <input type="range" aria-label="A / B" value="50"> B<div class="meta">'+tr('Check group labels, shared controls and figure credits.','对照原文核实组别、共用对照与图片来源。')+'</div></div><button></button></div>';
   let first,second,boxA,boxB;
   const slider=el.querySelector('input'), ctx=el.querySelector('canvas').getContext('2d');
+  // Preserve the aspect of a strip on screen, including transposed matches.
+  if(m.panel){
+    const ratio=m.boxB[2]/m.boxB[3];
+    ctx.canvas.width=Math.round(200*Math.max(1,Math.min(5,ratio)));
+    ctx.canvas.height=Math.round(200*Math.max(1,Math.min(3,1/ratio)));
+    ctx.canvas.style.cssText='width:min(100%,'+Math.min(600,ctx.canvas.width)+'px);height:auto';
+  }
   function paint(){
     if(!first.naturalWidth||!second.naturalWidth)return;
     ctx.save();
+    ctx.scale(ctx.canvas.width/200,ctx.canvas.height/200);
     ctx.translate(100,100);ctx.transform(...trans[m.t],0,0);
     ctx.drawImage(first,...(boxA||[0,0,a.w,a.h]),-100,-100,200,200);
-    ctx.restore();ctx.save();ctx.globalAlpha=+slider.value/100;
+    ctx.restore();ctx.save();ctx.scale(ctx.canvas.width/200,ctx.canvas.height/200);ctx.globalAlpha=+slider.value/100;
     if(m.deg){
       const [x,y,w,h]=boxB;
       ctx.translate(100,100);ctx.rotate(-m.deg*Math.PI/180);
@@ -261,11 +284,46 @@ function card(m,id){
   btn.onclick=()=>{if(done.has(id))done.delete(id);else done.add(id);mark();};mark();
   return el;
 }
+function overview(results,open,selected){
+  const available=images.filter(im=>im.panels?.length&&im.url);
+  const count=images.reduce((sum,im)=>sum+(im.panels?.length||0),0);
+  $('status').textContent+=' · '+count+tr(' panel regions checked',' 个分图区域参与比对');
+  if(!available.length)return;
+  const section=document.createElement('details');section.className='overview';
+  section.innerHTML='<summary>'+tr('Inspect panel boundaries','查看自动分图边界')+'</summary><p>'+
+    tr('Numbers are assigned within each image. Orange result boxes show the sampled interiors. Whole and local checks still run independently.',
+       '编号仅用于定位，按每张图片单独分配。结果里的橙框是实际比较的内区。整图与局部检查仍独立运行。')+
+    (report?tr(' Reports only include previews for matches.',' 报告仅保留参与匹配的图片预览。'):'')+
+    '</p><select aria-label="'+tr('Image with panels','选择分图来源')+'"></select><div class="field expanded"></div>';
+  const menu=section.querySelector('select'),field=section.querySelector('.field');
+  for(const im of available){
+    const item=document.createElement('option');
+    item.textContent=docs[im.doc].name+tr(' · Page ',' · 页 ')+im.page+tr(' · Image ',' · 图片 ')+im.id+' ('+im.panels.length+')';
+    menu.append(item);
+  }
+  menu.selectedIndex=Math.min(selected,available.length-1);
+  function show(){
+    const im=available[menu.selectedIndex];
+    const holder=document.createElement('div'),img=new Image();
+    img.alt=docs[im.doc].name;img.src=im.url;holder.append(img);
+    for(const [i,[x,y,w,h]] of im.panels.entries()){
+      const label=document.createElement('span');
+      label.className='boundary';label.textContent=String(i+1);
+      label.style.cssText='left:'+100*x/im.w+'%;top:'+100*y/im.h+'%;width:'+100*w/im.w+'%;height:'+100*h/im.h+'%';
+      holder.append(label);
+    }
+    field.replaceChildren(holder);
+  }
+  menu.onchange=show;section.ontoggle=()=>{if(section.open)show();};
+  results.append(section);section.open=open;
+}
 function draw(){
   $('val').textContent=(+$('slider').value/100).toFixed(2);
   if(busy)return;
   const results=$('results');
   const open=results.querySelector('details')?.open;
+  const expanded=results.querySelector('.overview')?.open??false;
+  const selected=results.querySelector('.overview select')?.selectedIndex??0;
   results.replaceChildren();
   if(failure==='engine')$('status').textContent=tr('Comparison failed. Try a smaller batch in a current desktop browser.','比对失败，请用新版桌面浏览器缩小批次重试。');
   else if(failure==='stopped')$('status').textContent=tr('Stopped. No results kept.','已停止，未保留结果。');
@@ -274,6 +332,7 @@ function draw(){
   if(!docs.length)return;
   results.innerHTML='<details '+((open??docs.some(d=>!d.count||d.errors||d.limit))?'open':'')+'><summary>'+tr('Coverage by file','逐份查看检查范围')+'</summary><div class="coverage">'+docs.map(coverage).join('')+'</div></details>';
   if(failure||!images.length)return;
+  overview(results,expanded,selected);
   const n=hits.filter(m=>m.r+1e-7>=+$('slider').value/100).length;
   const h=document.createElement('h2');
   h.textContent=n?tr('Review queue · ','待复核线索 · ')+n:tr('No matches above this threshold','当前阈值下未发现匹配');results.append(h);
@@ -291,7 +350,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.2.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.3.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
