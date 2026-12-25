@@ -1,4 +1,4 @@
-BeforeYouCite · v0.8.0
+BeforeYouCite · v0.9.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -16,8 +16,9 @@ Getting started
 
 Statistics / 统计复核
 
-- In v0.8.0, open Table alerts to inspect descriptive statistics. A result covers one variable in one group. The app checks the reported order of available quantiles, mean against reported bounds and nonnegative SD. Use the demo or paste the example in [Statistics](beforeyoucite/STATISTICS.md).
-- 新增描述性统计检查。在「表格提示」里可查看变量、组号、页码和发生冲突的数值。试用示例中的 Sample-summary.csv 包含中位数低于最小值、均值超界和标准差为负的例子。没有读取到分组时，请把表头和各行一起粘贴，选择对应的分列方式。
+- In v0.9.0, open Table alerts to inspect descriptive statistics. A result covers one variable in one group. The app checks the reported order of available quantiles, mean against reported bounds and nonnegative SD. Use the demo or paste the example in [Statistics](beforeyoucite/STATISTICS.md).
+- v0.9.0 reads selected split cells, paired mean and median rows, vertical statistics, and correlation matrices. Try Sample-complex.txt in the demo. Table alerts show which groups only support an SD sign check.
+- 在「表格提示」里可查看变量、组号、页码和发生冲突的数值。v0.9.0 增加对均值和标准差同格、跨行数据、统计量纵排和部分相关矩阵的支持。试用示例中的 Sample-complex.txt 展示了中位数低于最小值的情况。只有均值和标准差时，只能检查标准差是否为负。未读出分组时，可把表头和各行一起粘贴，选择对应的分列方式。
 
 - v0.7.0 adds filters and filename search to the app and exported report. Switch between English and Chinese in the header. The app remembers the language locally when storage is available. Reports open in the language used at export. Filters only affect the view. An export always includes the full batch.
 - 点击概览数字可以只看数值不符、待核实方法、相容结果、表格提示或尾数集中。右上角可中英文切换，文件名和原文摘录保持原样。筛选不会删掉记录，导出仍包含整批结果。没有读到公式的文件请回到「所有文件」查看。

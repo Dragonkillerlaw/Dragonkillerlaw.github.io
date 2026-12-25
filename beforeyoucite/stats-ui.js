@@ -51,6 +51,7 @@ function addText(name,text,format='text'){
   scanText(d.stats,text,0,format);
 }
 function statsDemo(){
+  addText('Sample-complex.txt','Table 1\nAge\nMean (SD) 42 (8) 35 (6)\nMedian [Min, Max] 41 [24, 60] 17 [20, 55]\nTable 2\nGroup A Mean ± SD Group B Mean ± SD\nScore 18\n±2\n21\n±3');
   addText('Sample-72.txt',tailSample());
   addText('Sample-summary.csv','Variable,Mean,SD,Min,Q1,Median,Q3,Max\nA,8,1.3,5,7,8,9,11\nB,6,2,3,4,1,8,10\nC,12,-1,0,3,5,7,10','csv');
   addText('Sample-table.csv','count,n,percent,baseline,final,change\n12,40,25%,11.20,14.50,4.30\n20,40,50%,2,6,4','csv');
@@ -121,7 +122,13 @@ function drawTables(parent,doc,s,alertsOnly=false){
   if(!s.tables.length)return;
   node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+' / '+s.tables.length+tr(' to review',' 条待核对'));
   const summaries=s.tables.filter(x=>x.kind==='descriptive');
+  const layouts={packed:tr('Mean and SD in one cell','均值和标准差同格'),wrapped:tr('Split cells','跨行单元格'),
+    bounds:tr('Reported range','含取值范围'),vertical:tr('Statistics in rows','统计量纵排'),
+    pairedRows:tr('Paired rows','均值与中位数分行'),matrix:tr('Correlation matrix','相关矩阵')};
   if(summaries.length){
+    const signOnly=summaries.filter(({values:v})=>'sd' in v&&
+      orderKeys.filter(k=>k in v).length<2&&!('mean' in v&&('min' in v||'max' in v))).length;
+    if(signOnly)node('p',parent,tr('Groups checked only for negative SD: ','仅能检查标准差是否为负的分组数为 ')+signOnly,'meta');
     node('p',parent,tr('Descriptive statistics · ','描述性统计 · ')+summaries.length+
       tr(' variable groups. ',' 个变量分组。')+tr('Check the order of the displayed percentiles, mean against the range and SD ≥ 0 where available. # indicates group order. Confirm units, rounding and headers.',
       '按可用列检查分位数顺序、均值是否在范围内以及标准差是否非负。# 表示从左到右的组号。请核实单位、舍入与表头。'));
@@ -130,7 +137,7 @@ function drawTables(parent,doc,s,alertsOnly=false){
     '请核对列顺序、有效分母和缺失值。跨表分母只作人数上限，均值比较假定样本相同。仅检查识别到的表格关系。'));
   function item(target,x){
     const row=node('div',target,'','checkRow tableCheck'+(x.bad?' mismatch':''));
-    node('span',row,where(doc,x.loc)+' · '+labels[x.kind]+(x.ref&&x.ref!==x.loc?tr(' · see ',' · 对照 ')+where(doc,x.ref):''),x.bad?'issue':'meta');
+    node('span',row,where(doc,x.loc)+' · '+labels[x.kind]+(layouts[x.layout]?' · '+layouts[x.layout]:'')+(x.ref&&x.ref!==x.loc?tr(' · see ',' · 对照 ')+where(doc,x.ref):''),x.bad?'issue':'meta');
     node('div',row,x.raw,'meta');
     if(x.kind==='descriptive'&&x.bad){
       const v=x.values;

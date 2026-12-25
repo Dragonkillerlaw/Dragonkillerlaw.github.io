@@ -159,6 +159,200 @@ function analyzeSummaries(s,lines,page){
 }
 
 
+// Complex layouts are decoded into the same variable/group records as simple
+// tables. Keep empty slots so a missing baseline never renumbers later groups.
+function emitSummary(s,loc,label,groups,layout){
+  const cells=[];
+  const plan=groups.map(g=>Object.entries(g).map(([key,value])=>({key,col:cells.push(value)-1})));
+  const start=s.tables.length;
+  checkSummary(s,loc,label,cells,plan);
+  for(let i=start;i<s.tables.length;i++)s.tables[i].layout=layout;
+}
+const packedHeading=/(?:\b(?:means?|m)\b|均值|平均值)\s*(?:±\s*(?:s\.?d\.?\b|标准差)|\(\s*(?:s\.?d\.?|标准差)\s*\))/ig;
+const packedNumber=String.raw`[+-]?(?:\d*\.)?\d+%?`;
+const packedBounds=String.raw`\[\s*(${packedNumber})\s*(?:,|-|to|至)\s*(${packedNumber})\s*\]`;
+const packedPair=op=>new RegExp('(?<!\\S)('+packedNumber+')\\s*'+
+  (op==='±'?'±\\s*('+packedNumber+')':'\\(\\s*('+packedNumber+')\\s*\\)')+'(?=\\s|$|\\[)','g');
+const packedRange=new RegExp('^\\s*'+packedBounds);
+const medianRange=new RegExp('(?<!\\S)('+packedNumber+')\\s*'+packedBounds+'(?=\\s|$)','g');
+const packedEnd=/^(?:https?:|doi:|note[:.]|fig(?:ure)?\.?\s*\d|注[:：]|n\s+n\b)/i;
+const mixedFormat=/\b(?:or|median|iqr)\b|\b(?:n|number)\s*\(\s*%|中位数|人数/i;
+function pairHeader(line){
+  if(line.length>280||mixedFormat.test(line))return;
+  const hits=[...line.matchAll(packedHeading)];
+  if(!hits.length||hits.length>24)return;
+  const op=hits[0][0].includes('±')?'±':'(';
+  if(hits.some(h=>h[0].includes('±')!==(op==='±')))return;
+  const range=/\[\s*(?:range|min\s*[, -]\s*max|范围)\s*\]/i.test(line);
+  const plainRange=hits.length===1&&/^\s+range\b/i.test(line.slice(hits[0].index+hits[0][0].length));
+  return {op,width:hits.length,range,plainRange};
+}
+function pairRow(line,h){
+  const hits=[...line.matchAll(packedPair(h.op))];
+  if(!hits.length||hits.length>24)return;
+  const groups=[];
+  let end=0,label='';
+  for(const m of hits){
+    let gap=line.slice(end,m.index).trim();
+    if(!groups.length){
+      if(/(?:^|\s)\+$/.test(gap))return;
+      label=gap.replace(/(?:^|\s)(?:-|—|NA)$/i,'').trim();
+      if(label!==gap)groups.push({});
+    }else if(/^(?:-|—|NA)$/i.test(gap))groups.push({});
+    else if(gap&&!(h.counts&&/^\d+$/.test(gap)))return;
+    end=m.index+m[0].length;
+    const v={mean:m[1],sd:m[2]};
+    if(h.range||h.plainRange){
+      const tail=line.slice(end);
+      const r=h.plainRange?/^\s+([-+]?\d*\.?\d+%?)-([-+]?\d*\.?\d+%?)(?=\s|$)/.exec(tail):packedRange.exec(tail);
+      if(!r)return;
+      v.min=r[1];v.max=r[2];end+=r[0].length;
+    }
+    groups.push(v);
+  }
+  const suffix=line.slice(end).trim();
+  if(/^(?:-|—|NA)$/i.test(suffix))groups.push({});
+  else if(suffix&&!/^[\d.<>+−*/\s%-]+$/.test(suffix))return;
+  if(h.width&&groups.length!==h.width)return;
+  return {label,groups};
+}
+
+// A pair of explicitly labelled statistic rows is one block, not two checks.
+function pairedBlock(lines,i){
+  const a=lines[i].replace(/^(?:mean|m|均值|平均值)\s*\((?:s\.?d\.?|标准差)\)\s+/i,'');
+  const b=(lines[i+1]||'').replace(/^(?:median|中位数)\s*\[\s*(?:min\s*,\s*max|最小值\s*,\s*最大值)\s*\]\s+/i,'');
+  if(a===lines[i]||b===lines[i+1]||a.length>650||b.length>650)return;
+  const pairs=[...a.matchAll(packedPair('('))],ranges=[...b.matchAll(medianRange)];
+  if(!pairs.length||pairs.length!==ranges.length||a.replace(packedPair('('),'').trim()||b.replace(medianRange,'').trim())return;
+  return pairs.map((m,j)=>({mean:m[1],sd:m[2],median:ranges[j][1],min:ranges[j][2],max:ranges[j][3]}));
+}
+
+function verticalStat(line){
+  if(!line||line.length>650)return;
+  const [head,...cells]=line.split(/\s+/),key=summaryKey(head);
+  if(!key||!cells.length||cells.length>32||!cells.every(x=>tableNum.test(x.replace(/%$/,''))||/^(?:-|—|NA)$/i.test(x)))return;
+  return {key,cells};
+}
+function verticalBlock(lines,i){
+  const rows=[];
+  let row;
+  while((row=verticalStat(lines[i+rows.length])))rows.push(row);
+  const keys=rows.map(r=>r.key);
+  const valid=rows.length>=2&&new Set(keys).size===rows.length&&summaryPlan(keys)&&
+    rows.every(r=>r.cells.length===rows[0].cells.length);
+  if(valid)return {length:rows.length,groups:rows[0].cells.map((_,j)=>Object.fromEntries(rows.map(r=>[r.key,r.cells[j]])))};
+  return {length:rows.length};
+}
+
+// Infer the boundary before a lower triangular correlation matrix only
+// when row index, number of coefficients and the unit diagonal agree.
+function matrixHeader(line){
+  if(!/\s\(?1\)?\s+\(?2\)?(?:\s|$)/.test(line)||pairHeader(line))return;
+  const cols=line.split(/\s+/);
+  const start=cols.findIndex(x=>summaryKey(x));
+  if(start<0||start>2)return;
+  const n=cols.findIndex(x=>/^(?:1|\(1\))$/.test(x));
+  if(n<start+2||cols.length-n<2||!cols.slice(n).every((x,i)=>x===String(i+1)||x==='('+(i+1)+')'))return;
+  const keys=cols.slice(start,n).map(summaryKey);
+  if(keys.every(Boolean)&&new Set(keys).size===keys.length&&summaryPlan(keys))return {keys,width:cols.length-n};
+}
+function matrixRow(line,h){
+  const [index,...cols]=line.split(/\s+/);
+  // Some matrices omit the last column (it would only contain the diagonal).
+  const last=+index===h.width+1&&h.previous===h.width;
+  const n=last?h.width:+index;
+  if(!/^\d+$/.test(index)||n<1||n>h.width||cols.length<=n+h.keys.length)return;
+  const coeff=cols.splice(-n).map(x=>x.replace(/\*+$/,''));
+  if((!last&&+coeff.at(-1)!==1)||!coeff.every(x=>tableNum.test(x)&&Math.abs(+x)<=1))return;
+  const cells=cols.splice(-h.keys.length);
+  if(!cells.every(x=>tableNum.test(x))||tableNum.test(cols.at(-1)))return;
+  h.previous=+index;
+  return {label:cols.join(' '),values:Object.fromEntries(h.keys.map((key,j)=>[key,cells[j]]))};
+}
+function analyzeComplex(s,lines,page){
+  let h;
+  for(let i=0;i<lines.length&&!s.tablesLimited;i++){
+    let line=lines[i].replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
+    if(!line)continue;
+    const loc=page||i+1;
+    if(line.length>650||packedEnd.test(line)){h=null;continue;}
+    if(beginTable.test(line)||h&&i-h.start>90)h=null;
+    const paired=pairedBlock(lines,i);
+    if(paired){
+      emitSummary(s,loc,lines[i-1]||'',paired,'pairedRows');
+      h=null;i++;continue;
+    }
+    const block=verticalBlock(lines,i);
+    if(block.length){
+      const prev=lines[i-1]||'';
+      const label=/^(?:count|n)\s+\d/i.test(prev)?lines[i-2]||prev:prev;
+      if(block.groups)emitSummary(s,loc,label,block.groups,'vertical');
+      h=null;i+=block.length-1;continue;
+    }
+    const matrix=matrixHeader(line);
+    if(matrix){h={matrix,start:i};continue;}
+    const heading=pairHeader(line);
+    if(heading){
+      h=null;
+      const caption=beginTable.test(line);
+      // Caption-only formats require an independent column count.
+      const times=(lines[i+1]||'').match(/\(t\d+\)/ig);
+      if(caption&&(!times||times.length<2))continue;
+      if(!caption&&(/[,;:]/.test(line.replace(/\[.*?\]/g,''))||/\b(?:the|were|are|was|reported|presented|of)\b/i.test(line)))continue;
+      if([...line.matchAll(packedPair(heading.op))].length)continue;
+      h={...heading,start:i,counts:/\bn(?:groups)?\b/i.test(line),width:caption?times.length:heading.width};
+      // A plural heading can span multiple columns. Require two complete
+      // rows of the same width before accepting such a block.
+      if(heading.width===1&&(/\bmeans\s*±/i.test(line)||
+          (/>/.test(line)&&/\bbeta\b.*\bp-value\b/i.test(lines[i+1])))){
+        const widths=lines.slice(i+1,i+4).filter(x=>x.length<=650).map(x=>[...x.matchAll(packedPair(h.op))].length).filter(Boolean);
+        if(widths.length<2||widths[0]!==widths[1]||widths[0]>24){h=null;continue;}
+        h.width=widths[0];
+      }
+      // PDF text can put [range] and the next group header on separate lines.
+      while(/^\[range\]$/i.test(lines[i+1])&&h.width<24){
+        i++;h.range=true;
+        const next=pairHeader(lines[i+1]||'');
+        if(!next||next.op!==h.op||next.width!==1||!/^\[range\]$/i.test(lines[i+2]))break;
+        h.width++;i++;
+      }
+      continue;
+    }
+    if(!h)continue;
+    if(h.matrix){
+      const r=matrixRow(line,h.matrix);
+      if(r)emitSummary(s,loc,r.label,[r.values],'matrix');
+      continue;
+    }
+    if(mixedFormat.test(line)||summaryHeading(line)||/\b(?:mean|m)\s*(?:±|\()\s*(?:se|sem)\b/i.test(line)||
+       /\b(?:mean|m)\s*\(\s*s\.?d/i.test(line)){h=null;continue;}
+    // Only join numeric fragments when the ± operator bridges a line
+    // break. Never concatenate two independently complete rows.
+    let j=i;
+    if(h.op==='±'){
+      while(j-i<h.width*2&&line.length<650){
+        if(/\d%?$/.test(line)&&/^±\s*[+-]?[\d.]/.test(lines[j+1]))line+=' '+lines[++j];
+        else if(line.includes('±')&&/^[+-]?\d*\.?\d+(?:±\d*\.?\d+\s+\d*\.?\d+)?$/.test(lines[j+1])&&/^±/.test(lines[j+2]))line+=' '+lines[++j];
+        else break;
+      }
+    }
+    const r=pairRow(line,h);
+    if(!r)continue;
+    let label=r.label;
+    if(h.counts)label=label.replace(/(?:^|\s)\d+$/,'');
+    if(!label&&i>h.start+1){
+      const prev=lines[i-1];
+      if(prev.length<=95&&/[a-z\u4e00-\u9fff]/i.test(prev)&&!prev.includes('±')){
+        const split=prev.length<12||prev.startsWith('(')||/[(][^)]*$/.test(lines[i-2]);
+        label=split&&i>h.start+2?lines[i-2]+' '+prev:prev;
+      }
+    }
+    if(h.counts&&/^\d+$/.test(label))continue;
+    if(label)emitSummary(s,loc,label,r.groups,j>i?'wrapped':h.range||h.plainRange?'bounds':'packed');
+    i=j;
+  }
+}
+
 function sheet(s,lines,delimiter,fields){
   const heads=fields(lines[0],delimiter).map(x=>x.trim().toLowerCase().replace(/[\s_()-]+/g,''));
   const summary=summaryPlan(heads.map(summaryKey));
@@ -315,6 +509,8 @@ export function scanTables(s,text,page,format,fields){
   analyzeCounts(s,clean,page,state);
   // Preserve a standalone dash as a missing cell instead of making the
   // next column negative. Other readers retain their existing sign repair.
-  analyzeSummaries(s,lines.map(l=>l.trim()),page);
+  const trimmed=lines.map(l=>l.trim());
+  analyzeSummaries(s,trimmed,page);
+  analyzeComplex(s,trimmed,page);
   if(text.includes('±'))analyzeMeans(s,clean,page,state);
 }

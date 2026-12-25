@@ -1,10 +1,10 @@
-BeforeYouCite · Statistics in v0.8.0
+BeforeYouCite · Statistics in v0.9.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 
 Reading the results
 
-Descriptive statistics in v0.8.0
+Descriptive statistics in v0.9.0
 
 Choose comma-separated input and paste these rows, or use the demo.
 
@@ -18,14 +18,19 @@ C,12,-1,0,3,5,7,10
 A passes. B has a median of 1 below its minimum of 3. C has a negative SD and a mean above its maximum. The two discrepancies for C appear together in one result.
 
 - Available order statistics are compared pairwise in the order Min ≤ Q1 ≤ Median ≤ Q3 ≤ Max. Equality is allowed. The mean is compared only with the available minimum and maximum. SD must be at least zero. An SD alone supports only a sign check.
-- Column aliases include p25, p50, p75, 25%, 50%, 75%, M, Std, Standard deviation, 最小值, 第一四分位数, 中位数, 第三四分位数, 最大值, 均值 and 标准差. PDF and plain text use simple single-line headers and rows. Repeated blocks with identical column order are numbered from left to right. Use a single header row in CSV or TSV.
-- Comparisons use printed numbers. Confirm common units, precision, column order, sample membership and missing data. Multiline cells, unlabeled ranges, mixed units, rotated tables and combined mean (SD) cells may be missed. A compact result does not imply every statistic was available. A group with no recognized relation contributes no result.
+- Column aliases include p25, p50, p75, 25%, 50%, 75%, M, Std, Standard deviation, 最小值, 第一四分位数, 中位数, 第三四分位数, 最大值, 均值 and 标准差. Use a single header row with separate statistic columns in CSV or TSV.
+- PDF and plain text also support selected Mean (SD) and Mean ± SD cells, split ± lines, explicitly labelled ranges, paired Mean (SD) and Median [Min, Max] rows, vertical summaries with equal widths, and descriptive columns before numbered lower triangular correlation matrices. The latter require matching coefficient counts and a unit diagonal, except for a final row with the diagonal column omitted. See Sample-complex.txt in the demo.
+- Each variable contributes up to one result per group within a block. Group numbers run left to right, including explicit missing slots. Page breaks end a block. Ambiguous N (%) headings, missing columns, decimal commas, rotated tables and unlabelled ranges may be skipped. Check the original headers, labels, units and rounding. A positive SD alone gives no assurance about the mean, precision or data quality.
 
 Regression sample for descriptive statistics
 
 The [retraction notice](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0341378) identifies a median below the minimum in the first Profitability group in [Table 2](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0304589#pone.0304589.t002). This example informed development. All 24 variable groups were extracted. The 15 groups with a printed discrepancy include that example. The other prompts are arithmetic observations, not independent editorial findings.
 
 The paired v0.7.1 and v0.8.0 runs used statistics-only mode and default settings. Outside the target, the earlier ten PDFs supplied 109 SD checks in four papers. Five additional papers supplied 78 complete groups with the five order statistics, mean and SD. Sixty earlier papers supplied another 67 partial groups in six papers. Of these 254 compatible groups, 139 were designated from journal XML before scanning, and the other 115 were verified afterwards. None raised a descriptive alert. These figures do not estimate error rates for unsupported layouts or other populations. The software cannot reconstruct a permutation analysis from a reported p-value.
+
+The v0.9.0 regression used those same 77 PDFs (1,467 pages) with the same settings. Coverage rose from 16 to 30 papers and 278 to 764 descriptive groups. All 486 added groups were matched to source XML by page, block, group position and numeric values after development. Of those, 399 supported only the SD sign check. Another 87 allowed range or quantile checks. The earlier ten papers rose from 109 to 213 groups, the archive from 67 to 421 and the five additional papers from 78 to 106. Both retraction examples were unchanged.
+
+No descriptive alert was raised among compatible comparison groups (0/254 before, 0/740 after). Restricting the comparison to groups supporting more than the SD sign check gives 0/111 and 0/198. The target retained all 15 prompts, including the published discrepancy. Earlier inline, decimal-ending alert counts and other table results were unchanged. This is a development sample, not a blind evaluation. The counts exclude unread cells and do not measure recall across all tables.
 
 Other checks
 

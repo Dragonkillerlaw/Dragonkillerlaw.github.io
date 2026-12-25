@@ -28,6 +28,36 @@ test('percentile aliases, column order, units and table boundaries',()=>{
   assert.deepEqual(s.tables.map(x=>x.bad),[true,false,true]);
   assert.match(s.tables[2].formula,/Q1 2 > Median 1/);
 });
+test('paired rows check a range once per group, including signed bounds',()=>{
+  const s=newStats();
+  scanText(s,'Score\nMean (SD) -1 (2) 7 (3)\nMedian [Min, Max] -2 [-4, -1] 3 [4, 9]',4);
+  assert.deepEqual(s.tables.map(x=>[x.group,x.values.min,x.bad]),[[1,'-4',false],[2,'4',true]]);
+  assert.match(s.tables[1].formula,/Min 4 > Median 3/);
+});
+test('packed cells retain missing slots and exclude trailing tests',()=>{
+  const s=newStats();
+  scanText(s,'A Mean (SD)\n[range]\nB Mean (SD)\n[range]\nAge - 6 (1) [2–5] -3 .01',2);
+  assert.deepEqual(s.tables.map(x=>[x.group,x.values,x.bad]),[[2,{mean:'6',sd:'1',min:'2',max:'5'},true]]);
+  scanText(s,'A 均值 ± 标准差 B 均值 ± 标准差\n评分 10\n±2\n11\n±-3\nNote. end\nX 1±-1 2±-2',3);
+  assert.deepEqual(s.tables.slice(1).map(x=>[x.layout,x.bad]),[['wrapped',false],['wrapped',true]]);
+});
+test('vertical blocks require matching widths and never bridge pages',()=>{
+  const s=newStats();
+  scanText(s,'Trial A\nMean 1 2\nSD 3 4\nMin 0 3\nMax 6 8\nTrial B\nMean 1 2\nSD 3\nMin 4 5\nMax 6 8',5);
+  scanText(s,'Mean 4 2',6);
+  scanText(s,'SD -1 -2',7);
+  assert.deepEqual(s.tables.map(x=>[x.loc,x.bad]),[[5,false],[5,true]]);
+});
+test('correlation coefficients are kept out of the descriptive block',()=>{
+  const s=newStats();
+  scanText(s,'Mean SD Min Max (1) (2)\n1 A 2 1 0 5 1\n2 B 4 2 0 3 -.8* 1\n3 C 1 1 0 2 .1 -.4\n4 D 1 2 3 4 .1 .1',7);
+  assert.deepEqual(s.tables.map(x=>[x.values.max,x.bad]),[['5',false],['3',true],['2',false]]);
+});
+test('skip ambiguous mixed headings, incomplete blocks, SE and changes in layout',()=>{
+  const s=newStats();
+  scanText(s,'Mean (SD) or N (%)\nCases 4 (20)\nMean ± SE\nAge 8 ± 1\nMean (SD) Mean (SD)\nA 5 (1)\nTable 2\nB 3 (2) 4 (2)',1);
+  assert.equal(s.tables.length,0);
+});
 test('trailing test statistics are not SD cells in a wrapped header',()=>{
   const s=newStats();
   scanText(s,'Control group (N = 27) Mean (S.D.)\n[range]\nGroup difference\nStudent’s T P-value\nAge 29.05 (5.38) [18–39] 27.70 (5.82) [18–40] 0.81 0.42',5);
