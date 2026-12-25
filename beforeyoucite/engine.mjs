@@ -321,7 +321,8 @@ export function splitPanels({w,h,g}){
       hist[value>>4]++;
     }
     for(const count of hist)if(count>.008*bw*bh)tones++;
-    if(tones<4||paper>.27*bw*bh||black>.48*bw*bh)continue;
+    // Allow dark fluorescence panels when there is nontrivial signal.
+    if(paper>.27*bw*bh||black>.97*bw*bh||tones<(black>.48*bw*bh?2:4))continue;
     out.push([x,y,bw,bh]);
   }
   return out.sort((a,b)=>b[2]*b[3]-a[2]*a[3]);
@@ -375,8 +376,16 @@ function residual(g){
   return normalize(g.map((v,k)=>v-rows[k/40|0]-cols[k%40]),3);
 }
 function describePanel(im,rect,b,id){
-  const box=interior(im,rect),g=grid(im,box,40);
-  const d=normalize(g,7),edges=detail(g),key=normalize(grid(im,box,8),2);
+  let box=interior(im,rect),g=grid(im,box,40);
+  const dark=g.reduce((n,v)=>n+(v<18),0)>1100;
+  if(dark&&rect[2]<3*rect[3]){
+    // Bright letter boxes in dark corners can dominate the entire score.
+    const [x,y,w,h]=rect;
+    box=[x+.13*w,y+.1*h,.74*w,.64*h];
+    g=grid(im,box,40);
+    if(g.filter(v=>v>12).length<42)return null;
+  }
+  const d=normalize(g,dark?3:7),edges=detail(g),key=normalize(grid(im,box,8),dark?1:2);
   const texture=residual(g);
   if(!texture||!d||!edges||!key)return null;
   return {b,id,box,d,edges,key,texture,aspect:box[2]/box[3]};
@@ -397,7 +406,187 @@ function matchPanel(p,q){
   return best;
 }
 
+// Find rows of individual bands even when adjoining lanes share one background.
+// Bounding boxes are in source coordinates. Test light-on-dark and dark-on-light.
+function bandRows(im){
+  const {g,w,h}=im,rows=[];
+  if(w<72||h<30)return rows;
+  const mask=new Uint8Array(g.length),queue=new Int32Array(g.length);
+  for(const cutoff of [106,160,191,-152]){
+    for(let i=w;i<g.length-w;i++){
+      if(i%w===0||i%w===w-1)continue;
+      mask[i]=cutoff<0?g[i]>-cutoff:g[i]<cutoff;
+    }
+    const bands=[];
+    for(let k=w;k<mask.length-w;k++){
+      if(!mask[k])continue;
+      let l=w,r=0,u=h,d=0,n=1;
+      queue[0]=k;mask[k]=0;
+      for(let i=0;i<n;i++){
+        const v=queue[i],x=v%w,y=v/w|0;
+        if(x<l)l=x;if(x>r)r=x;if(y<u)u=y;if(y>d)d=y;
+        if(mask[v+1]){mask[v+1]=0;queue[n++]=v+1;}
+        if(mask[v-1]){mask[v-1]=0;queue[n++]=v-1;}
+        if(mask[v+w]){mask[v+w]=0;queue[n++]=v+w;}
+        if(mask[v-w]){mask[v-w]=0;queue[n++]=v-w;}
+      }
+      const W=r-l+1,H=d-u+1;
+      if(W<10||H<3||H>45||W<1.45*H||W>11*H||n<.42*W*H||n>.986*W*H)continue;
+      bands.push({x:(l+r+1)/2,y:(u+d+1)/2,W,H});
+    }
+    if(bands.length>400)continue;
+    bands.sort((a,b)=>a.x-b.x);
+    for(const p of bands){
+      if(p.used)continue;
+      const line=[p];
+      for(const q of bands){
+        const last=line.at(-1),pitch=q.x-last.x;
+        if(pitch<=0||pitch<.48*(last.W+q.W)||pitch>2.6*Math.max(last.W,q.W))continue;
+        if(Math.abs(p.y-q.y)>.55*Math.max(p.H,q.H)||q.W/p.W<.42||q.W/p.W>2.35)continue;
+        if(line.length>1&&Math.abs(pitch/(last.x-line.at(-2).x)-1)>.4)continue;
+        line.push(q);
+      }
+      if(line.length<3||line.length>18)continue;
+      for(const q of line)q.used=true;
+      const pitch=(line.at(-1).x-p.x)/(line.length-1);
+      const cx=(line.at(-1).x+p.x)/2,cy=line.reduce((s,q)=>s+q.y,0)/line.length;
+      const W=Math.min(2*(cx-1),2*(w-cx-1),pitch*(line.length-.08));
+      const H=Math.min(2*(cy-1),2*(h-cy-1),2.0*line.reduce((s,q)=>s+q.H,0)/line.length);
+      if(H<8||W<62||W<3*H||W>22*H||W<pitch*(line.length-.6))continue;
+      const box=[cx-W/2,cy-H/2,W,H];
+      if(rows.some(r=>overlap(r.box,box)>.72))continue;
+      const row=laneDescriptor(im,box,line.length);
+      if(row)rows.push(row);
+      if(rows.length>=32)return rows;
+    }
+  }
+  return rows;
+}
+function laneDescriptor(im,box,n){
+  const g40=grid(im,box,40),d=normalize(g40,10),edges=detail(g40),texture=residual(g40);
+  if(!d||!edges||!texture)return;
+  const lanes=grid(im,box,4*n),profile=new Float32Array(4*n);
+  for(let i=0;i<lanes.length;i++)profile[i%profile.length]+=lanes[i]/profile.length;
+  const desc=normalize(profile,4);
+  if(desc)return {box,d,edges,texture,desc,lanes:n,aspect:box[2]/box[3]};
+}
+function overlap(a,b){
+  const w=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]);
+  const h=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);
+  return Math.max(0,w)*Math.max(0,h)/Math.min(a[2]*a[3],b[2]*b[3]);
+}
+function compareBands(p,q){
+  if(p.lanes!==q.lanes||p.aspect/q.aspect<.62||p.aspect/q.aspect>1.61||
+     (p.b===q.b&&overlap(p.box,q.box)>.1))return;
+  let best;
+  for(let t=0;t<4;t++){
+    let profile=0;
+    for(let j=0;j<p.desc.length;j++)profile+=p.desc[j]*q.desc[t&1?p.desc.length-1-j:j];
+    if(profile<.77)continue;
+    const r=dot(p.d,q.d,dense[t]);
+    if(r<.83||best&&best.r>=r)continue;
+    const edge=dot(p.edges,q.edges,dense[t]),texture=dot(p.texture,q.texture,dense[t]);
+    // A regular ladder alone often correlates across independent assays.
+    if(edge<.82||texture<.90)continue;
+    best={a:p.b,b:q.b,boxA:p.box,boxB:q.box,lanes:p.lanes,r,t,edge,texture};
+  }
+  return best;
+}
+
+// Check whether a local resemblance extends into the surrounding tissue.
+// Only use the outer ring, so the central peak cannot verify itself.
+function surround(im,box,angle=0){
+  const [x,y,w]=box,s=w/17,cx=x+w/2-.5,cy=y+w/2-.5;
+  const r=Math.min(cx,cy,im.w-1-cx,im.h-1-cy);
+  if(r<21*s)return null;
+  const outer=describe(im.g,im.w,cx,cy,angle,21,1.48*s);
+  if(!outer)return null;
+  for(let j=5;j<=15;j++)outer.fill(0,21*j+5,21*j+16);
+  return normalize(outer,0.00001);
+}
+const ringOrder=orders(21);
+function tissueCheck(m,images){
+  const a=surround(images[m.a],m.boxA),b=surround(images[m.b],m.boxB,m.deg*Math.PI/180);
+  return a&&b?dot(a,b,ringOrder[m.t]):null;
+}
+function patchStats(im,box){
+  const {g,w,h,color}=im;
+  const [x,y,W,H]=box||[0,0,w,h],ch=[0,0,0],hist=new Uint16Array(32);
+  let gray=0,bright=0,dark=0,flat=0,count=0,axial=0,energy=0,sharp=0;
+  const stride=Math.ceil(w/2);
+  for(let j=0;j<32;j++)for(let i=0;i<32;i++){
+    const u=Math.max(1,Math.min(w-2,Math.floor(x+(i+.5)*W/32)));
+    const v=Math.max(1,Math.min(h-2,Math.floor(y+(j+.5)*H/32)));
+    const k=v*w+u,V=g[k];
+    hist[V>>3]++;gray+=V;
+    if(V>241)bright++;if(V<14)dark++;
+    const dx=Math.abs(g[k+1]-g[k-1]),dy=Math.abs(g[k+w]-g[k-w]);
+    if(dx+dy<6)flat++;
+    energy+=dx+dy;
+    if(dx+dy>95)sharp++;
+    if(Math.min(dx,dy)*5<Math.max(dx,dy))axial+=dx+dy;
+    if(color){
+      const p=color[(v>>1)*stride+(u>>1)];
+      const r=p>>10,b=p&31,a=p>>5&31;
+      const lo=Math.min(r,a,b);
+      ch[0]+=r-lo;ch[1]+=a-lo;ch[2]+=b-lo;
+    }
+    count++;
+  }
+  const total=ch.reduce((x,y)=>x+y);
+  return {ch:ch.map(t=>t/(total||1)),color:total/count,flat:flat/count,clip:(bright+dark)/count,
+    white:bright/count,black:dark/count,sharp:sharp/count,
+    peak:Math.max(...hist)/count,axial:axial/(energy||1),gray:gray/count};
+}
+function mergeLike(a,b){
+  const c=a.ch.indexOf(Math.max(...a.ch));
+  return a.color>1.1&&b.color>1.1&&a.ch[c]>.71&&b.ch[c]>.14&&
+    a.ch[c]-b.ch[c]>.105&&b.ch[c]*b.color>.36*a.ch[c]*a.color;
+}
+function addedChannel(a,b){
+  // A retained channel plus extra colour outside a shared nucleus.
+  // Require similar absolute intensity in the retained channel.
+  if(a.color<1.2||b.color<1.2||a.gray>115||b.gray>115)return false;
+  const channel=a.ch.indexOf(Math.max(...a.ch));
+  const ratio=b.ch[channel]*b.color/(a.ch[channel]*a.color);
+  return a.ch[channel]>.53&&ratio>.78&&ratio<1.22&&
+    a.ch.some((v,i)=>i!==channel&&b.ch[i]*b.color-v*a.color>Math.max(.42,v*a.color*.45));
+}
+function classify(m,images){
+  const A=images[m.a],B=images[m.b],p=patchStats(A,m.boxA),q=patchStats(B,m.boxB);
+  const strip=m.lanes||m.panel&&m.boxA[2]>3*m.boxA[3];
+  m.family=strip?'strip':m.boxA?'region':'whole';
+  if(m.a===m.b&&!m.t&&!m.deg&&m.boxA){
+    const a=m.boxA,b=m.boxB;
+    const aligned=Math.min(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]))<.42*Math.max(a[2],b[2]);
+    const wider=([x,y,w,h])=>patchStats(A,[x-w,y-h,w*3,h*3]);
+    if(aligned){
+      const u=wider(a),v=wider(b);
+      if(mergeLike(p,q)||mergeLike(q,p)||!m.panel&&
+         (mergeLike(u,v)||mergeLike(v,u)||addedChannel(u,v)||addedChannel(v,u))){m.reason='merge';return;}
+    }
+  }
+  if(strip){
+    if([p,q].every(s=>s.clip>.36&&s.sharp>.22))m.reason='graphic';
+    return;
+  }
+  const flat=x=>x.flat>.57||x.peak>.52||x.clip>.60;
+  if(m.panel||!m.boxA){
+    if(p.gray<45&&q.gray<45&&p.color>.6&&q.color>.6)return;
+    if(flat(p)&&flat(q)&&(Math.min(p.axial,q.axial)>.47||Math.min(p.clip,q.clip)>.55||
+       Math.min(p.flat,q.flat)>.72))m.reason='graphic';
+    return;
+  }
+  m.context=tissueCheck(m,images);
+  const sparse=x=>x.peak>.38||x.clip>.29||x.flat>.42||x.axial>.61;
+  const ink=x=>(x.white>.035||x.black>.06)&&x.sharp>.125;
+  if(ink(p)&&ink(q)&&m.votes<=7)m.reason='graphic';
+  else if(sparse(p)&&sparse(q)&&(m.context==null||m.context<.76)&&m.votes<=5)m.reason='graphic';
+  else if(m.context!==null&&m.context<.38&&m.votes===2)m.reason='weak';
+}
+
 export function scan(images,progress=()=>{}){
+  const bands=[];
   const panels=[],pool=[],hits=[],index=new Map(),thumbs=images.map(im=>normalize(im.small));
   let saturated=false;
   for(let b=0;b<images.length;b++){
@@ -434,6 +623,34 @@ export function scan(images,progress=()=>{}){
       }
       pool.push(q);
     }
+    for(const row of bandRows(B)){
+      if(bands.length>=900){saturated=true;break;}
+      row.b=b;
+      // Two neighbouring experimental groups may share a single membrane.
+      // Require at least three lanes on either side and strong detail.
+      if(row.lanes>=6&&row.lanes%2===0){
+        const [x,y,w,h]=row.box;
+        const left=laneDescriptor(B,[x,y,w/2,h],row.lanes/2);
+        const right=laneDescriptor(B,[x+w/2,y,w/2,h],row.lanes/2);
+        if(left&&right){
+          left.b=right.b=b;
+          const halves=compareBands(left,right);
+          if(halves&&hits.length<10000)hits.push(halves);
+        }
+      }
+      for(const p of bands){
+        if(whole.has(p.b))continue;
+        const hit=compareBands(p,row);
+        if(!hit)continue;
+        const prior=hits.find(m=>m.boxA&&m.a===hit.a&&m.b===hit.b&&m.t===hit.t&&
+          (overlap(m.boxA,hit.boxA)>.72&&overlap(m.boxB,hit.boxB)>.72||
+           m.a===m.b&&overlap(m.boxB,hit.boxA)>.72&&overlap(m.boxA,hit.boxB)>.72));
+        if(prior){prior.lanes=hit.lanes;if(hit.r>prior.r)Object.assign(prior,hit);}
+        else if(hits.length<10000)hits.push(hit);
+        else saturated=true;
+      }
+      bands.push(row);
+    }
     for(const s of [1,Math.SQRT2,2,Math.sqrt(6.4)]){
       if(Math.min(B.w,B.h)<Math.max(34,s*32))continue;
       const {pts,smooth,w}=points(B,s);
@@ -450,9 +667,15 @@ export function scan(images,progress=()=>{}){
                 const a=q.a;
                 if(whole.has(a)||a===b&&Math.max(Math.abs(p.x-q.x),Math.abs(p.y-q.y))<SIDE*(p.s+q.s)/2)continue;
                 if(j && (code&0x555555)===(q.code&0x555555))continue;
-                if(dot(q.d,d,coarse[t])<.935)continue;
+                const rough=dot(q.d,d,coarse[t]);
+                if(rough<.90)continue;
                 const best=verify(images[a],B,q,p,t,deg);
                 if(!best||best.r<.80)continue;
+                if(rough<.935){
+                  if(best.r<.86)continue;
+                  const ring=tissueCheck({a,b,t,deg,boxA:box(q.x,q.y,q.s),boxB:box(best.x,best.y,p.s)},images);
+                  if(ring===null||ring<.68)continue;
+                }
                 q.periodic??=periodic(images[a],q);
                 p.periodic??=periodic(B,p);
                 if(!q.periodic&&!p.periodic&&!addVote(bins,a,b,q,p,t,deg,best))saturated=true;
@@ -478,7 +701,9 @@ export function scan(images,progress=()=>{}){
     for(const pair of byPair.values())hits.push(...separated(pair));
     progress(b+1);
   }
-  return {panels,hits:hits.sort((a,b)=>b.r-a.r).slice(0,5000),saturated:saturated||hits.length>5000};
+  const ranked=hits.sort((a,b)=>b.r-a.r).slice(0,5000);
+  for(const hit of ranked)classify(hit,images);
+  return {panels,hits:ranked,saturated:saturated||hits.length>5000};
 }
 if(typeof self!=='undefined' && typeof document==='undefined'){
   self.onmessage=e=>self.postMessage(scan(e.data,n=>self.postMessage({n})));

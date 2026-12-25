@@ -1,4 +1,4 @@
-BeforeYouCite developer notes · 0.9.0
+BeforeYouCite developer notes · 0.10.0
 
 [Open the app](https://dragonkillerlaw.github.io/beforeyoucite/) · [User guide / 中文指南](../README.md)
 
@@ -19,6 +19,11 @@ npm run build
 The build script inlines the app, CSS, matching worker and gzip-compressed PDF.js modules in index.html. Commit the regenerated file when changing the source. No npm dependencies are needed at runtime.
 
 What is measured
+
+- During PDF extraction the app accepts browser-decoded video frames as well as bitmaps. A failed image decoder need not terminate extraction of later operators on that page. The reader groups recurring small margin images by placement and a 24 × 24 RGBA sample. Page-shaped, faint, mostly transparent overlays are grouped by their sampled artwork. These classes are removed before comparison on recurrence across at least three pages in one document. Coverage lists exclusion counts. Unusual layouts can evade or confuse the filter.
+- The worker also searches for rows of at least three roughly aligned, separated bands of either polarity. Lane profiles screen candidates before correlation, edge and residual texture checks. Rows with even lane counts of six or more can also be tested as two halves. The search keeps up to 32 row descriptors per image, 900 per batch. This is a shape heuristic. It cannot identify a protein or rule out splices.
+- Dark panels use a tighter sampling area to reduce corner-label matches. A second route for less similar local descriptors checks the texture surrounding the center patch before voting. Weak support in the outer ring may lower the priority of two-vote matches. Backgrounds, labels and low-contrast crops remain challenging.
+- The worker uses half-resolution RGB samples to identify plausible single-channel and composite views in aligned, unrotated regions of one image. Clipping, gradients and flat areas provide evidence for possible graphics. These results remain in exported reports and can be shown with the lower-priority checkbox. The filters can hide genuine reuse. The optional type settings classify matches by geometry and search method, not by the experiment described in the caption.
 
 - app.js reads embedded raster image operators with PDF.js. Input images are scaled to at most 1024 pixels on the longer side. Page and image numbers are one-based extraction labels. The embedded raster may differ from the cropped, rotated or recolored figure on the page. The displayed preview is JPEG compressed after computing the scores.
 - engine.mjs checks whole images at similar aspect ratios using grayscale Pearson correlation on 32 × 32 thumbnails. Eight rotations and reflections of a square are supported.

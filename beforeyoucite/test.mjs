@@ -89,6 +89,28 @@ test('compare panels across files, keep original coordinates',()=>{
   const hit=scan([a,b]).hits.find(m=>m.a===0&&m.b===1&&m.panel&&m.t===0);
   assert.ok(hit&&hit.r>.999&&hit.boxA[1]<60&&hit.boxB[1]>75);
 });
+test('multiple irregular lanes detected on a continuous membrane',()=>{
+  const im=sample(33);
+  im.g.fill(212);
+  for(let lane=0;lane<4;lane++){
+    const r=[11,13,9,12][lane],s=[4,5,3,4][lane];
+    for(let y=-s;y<=s;y++)for(let x=-r;x<=r;x++){
+      if((x/r)**2+(y/s)**2>1)continue;
+      const j=46+lane*32+x;
+      im.g[(36+y)*192+j]=im.g[(102+y)*192+191-j]=30+lane*15;
+    }
+  }
+  assert.ok(scan([im]).hits.some(m=>m.lanes===4&&m.t===1&&m.r>.98&&!m.reason));
+});
+test('channel overlays are retained with a reason, plain repeats are not hidden',()=>{
+  const im=twoPanels(77);
+  im.color=new Uint16Array(96*72);
+  for(let i=0;i<im.color.length;i++)im.color[i]=(20<<5)+(i>=96*34?12:0);
+  for(let y=0;y<44;y++)for(let x=0;x<132;x++)im.g[(y+80)*192+29+x]=im.g[(y+12)*192+29+x];
+  assert.ok(scan([im]).hits.some(m=>m.panel&&m.reason==='merge'));
+  im.color.fill(20<<5);
+  assert.ok(scan([im]).hits.some(m=>m.panel&&!m.reason));
+});
 test('a common stripe layout alone is insufficient',()=>{
   const a=twoPanels(321);
   for(let y=0;y<44;y++)for(let x=0;x<132;x++){

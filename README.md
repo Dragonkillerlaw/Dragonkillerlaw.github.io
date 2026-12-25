@@ -1,4 +1,4 @@
-BeforeYouCite · v0.9.0
+BeforeYouCite · v0.10.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -13,6 +13,11 @@ Getting started
 3. Check coverage first. Open “Inspect panel boundaries” to see which rectangular regions were compared. Files without usable images can still have extractable text. Remaining files may still contain unsupported figures.
 4. Start at 0.92. Lower the cutoff to see weaker matches. Compare the highlighted areas with the blend slider and check captions, control groups, credits and corrections in the source papers.
 5. Mark reviewed pairs and export a portable, interactive HTML report before closing the page. To run without an internet connection, choose “Save offline app” and open that file locally.
+
+Image screening / 图片初筛
+
+- v0.10.0 keeps 0.92 as the uniform cutoff. After scanning, select “Set by type” to try 0.89 for strips, 0.92 for panels and local matches, and 0.97 for whole images. Each can be adjusted separately. Review lower-priority matches to check what was folded away. See the [paired PDF evaluation](beforeyoucite/BENCHMARK.md).
+- v0.10.0 默认使用统一阈值 0.92。扫描后选择「按类型设置」，可分别调整条带、分图与局部、整图的阈值。勾选「同时显示」可找回被折叠的相似区域及原因。程序会排除同一 PDF 多页重复的部分页眉、页脚与半透明水印，数量见「逐份查看检查范围」。遇到可疑漏读时，可单独导入原始图片核对。
 
 Statistics / 统计复核
 

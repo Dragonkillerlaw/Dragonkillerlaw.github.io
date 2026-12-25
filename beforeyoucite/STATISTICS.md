@@ -1,4 +1,4 @@
-BeforeYouCite · Statistics in v0.9.0
+BeforeYouCite · Statistics in v0.10.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 

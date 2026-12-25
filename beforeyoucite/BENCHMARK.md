@@ -1,3 +1,11 @@
+BeforeYouCite v0.10.0 · paired PDF comparison
+
+The comparison uses the local v0.9.0 image preview with JPEG extraction and initial watermark fixes as its baseline. This is a development sample. Both versions used the same 44 PDF hashes, 643 pages, 40 preselected concerns in 14 retracted articles, and 30 comparison articles from PLOS ONE. Each PDF ran separately in Chrome. Each primary box must fall at least 80% inside its respective annotated region with the expected transformation. Either order is accepted. Multiple matches for one pair count once.
+
+At a uniform 0.92, 10/40 became 15/40 pairs and 6/14 became 9/14 papers. Microscopy went from 9/24 to 12/24, strips from 1/12 to 3/12 and flow plots stayed at 0/4. The comparison queue went from 73 to 37 alerts across 22 to 15 papers after removing the baseline's 3,071 repeated publisher logos. The new version suppressed those logos at extraction. Of 88 other candidates, 51 were folded away and remain inspectable. The main queue contained 17 explainable matches across 10 papers and 20 unresolved matches, compared with 52 explainable across 18 papers and 21 unresolved in the earlier queue.
+
+The optional strip/region/whole cutoffs of 0.89/0.92/0.97 found 16/40 pairs in 10/14 papers with 37 comparison alerts in 16 papers. At uniform 0.96 there were 12/40 pairs in 8/14 and 19 comparison alerts in 8 papers. Two comparison documents reached internal limits in both runs. Possible benign explanations include labels, charts, channel overlays and time series. Comparison papers have no known relevant notice in our screening. They have not been certified free of image problems. These results measure review burden and performance on known targets. An independent sample is needed for generalization.
+
 BeforeYouCite v0.3 evaluation
 
 At the default 0.92 threshold, v0.2 located 3 of 12 selected pairs and v0.3 located 6. The three new hits are blot pairs. Six selected pairs were missed. The set contains three deliberately selected public figures with known concerns. These numbers do not estimate accuracy in a reading list.
