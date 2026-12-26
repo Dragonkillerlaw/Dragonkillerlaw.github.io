@@ -705,6 +705,21 @@ export function scan(images,progress=()=>{}){
   for(const hit of ranked)classify(hit,images);
   return {panels,hits:ranked,saturated:saturated||hits.length>5000};
 }
+export {map,overlap,normalize,dot,grid,detail,residual,orders};
+/* GUIDED */
 if(typeof self!=='undefined' && typeof document==='undefined'){
-  self.onmessage=e=>self.postMessage(scan(e.data,n=>self.postMessage({n})));
+  self.onmessage=e=>{
+    if(!e.data.regions)return self.postMessage(scan(e.data,n=>self.postMessage({n})));
+    const verified=guidedSearch(e.data.images,e.data.regions),results=[];
+    verified.push(...expandFigures(e.data.images,e.data.regions));
+    const pool=[...e.data.prior];
+    for(const m of verified){
+      const appearance={...m,panel:true};
+      classify(appearance,e.data.images);
+      m.reason=appearance.reason;
+      const prior=pool.findIndex(other=>sameLocation(m,other));
+      results.push({m,prior});if(prior<0)pool.push(m);
+    }
+    self.postMessage(results);
+  };
 }

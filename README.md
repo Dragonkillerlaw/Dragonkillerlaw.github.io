@@ -1,10 +1,20 @@
-BeforeYouCite · v0.10.0
+BeforeYouCite · v0.11.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
 Check figures and statistics before you cite. BeforeYouCite is a free, local research tool for students working through a reading list. Find similar images, inspect repeated decimal endings and recalculate reported p-values.
 
-把准备引用的 PDF 放进同一个文件夹，比较图片并检查统计报告。展开「粘贴数据或统计结果」，点击「试用 100 个 .72 尾数」即可查看原数和行号。无需账号、服务器、GPU 或 API 密钥。
+把准备引用的 PDF 放进同一个文件夹，比较图片并检查统计报告。展开「粘贴数据或统计结果」，点击「试用 100 个 .72 尾数」即可查看原数和行号。本地模式无需账号、服务器、GPU 或 API 密钥。
+
+Three modes / 三种模式
+
+- Local / 本地模式　Default, no model requests. Import files to scan. 本地初筛默认阈值为 0.92。
+- AI quick / AI 快速　Gemini 3.5 Flash-Lite reviews paired crops and available caption fragments. Open lower-priority matches to see possible benign explanations. AI 不会删除匹配，切回本地模式可忽略 AI 意见。
+- AI deep / AI 深度　Adds full extracted images, asks for regions and checks them and other panels in the nominated figures locally. 先点「AI 深度」，选择 PDF，在本地初筛完成后粘贴自己的 Gemini API 密钥，核对请求次数并点击「发送复核」。从快速切到深度时，会复用已完成的复核。需要查漏时可以降低分图阈值，或展开 0.80 的全部候选。低分匹配需要逐一核图。
+
+AI modes start with type cutoffs of 0.89 / 0.92 / 0.97. The hosted app cannot read your Windows environment variables. Enter your own key only in a trusted copy. The app clears the field on submission. Requests use your Google project quota and may incur charges. Avoid confidential material. [Key management](https://aistudio.google.com/apikey) · [Pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Data terms](https://ai.google.dev/gemini-api/terms)
+
+网页无法读取 Windows 环境变量。两个 AI 模式都需要手动确认发送，使用自己的 Google 项目额度，付费项目可能产生费用。快速模式会把候选图片裁剪和可用图注片段发送给 Google，深度模式还会发送完整提取图，可能包含整页扫描图片。不要发送未公开或敏感资料。只用本地模式可离线完成检查。
 
 Getting started
 
@@ -54,7 +64,7 @@ Statistics / 统计复核
 
 Privacy and scope
 
-Analysis happens in your browser. Opening the hosted version requests the app from GitHub Pages. Documents stay on your device. This version has no telemetry, external lookups or automatic persistent storage. It cannot verify a paper's claims or assess intent.
+Local analysis and statistics run in the browser. Opening the hosted version requests the app from GitHub Pages. No model traffic occurs until you explicitly send an AI review. The app sends selected images and caption text directly to Google and does not persist the key. Language preference may be saved. Exports include matched images and review results. This tool cannot verify a paper's claims or assess intent.
 
 [Technical notes, limitations and development](beforeyoucite/README.md) · [License for the BeforeYouCite code](beforeyoucite/LICENSE)
 

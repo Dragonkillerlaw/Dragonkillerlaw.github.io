@@ -37,16 +37,19 @@ function typeName(key){
 function whySecondary(key){
   return {graphic:tr('Possible text, symbol or diagram','可能是文字、符号或图表'),
     merge:tr('Possible single channel and composite','可能是单通道与合并图'),
-    weak:tr('Limited agreement outside the patch','周围纹理一致性较弱')}[key];
+    weak:tr('Agreement is weak or spatially concentrated','周围纹理一致性较弱或仅有局部吻合')}[key];
 }
 /* STATS */
+/* VISION */
+/* AI UI */
 function words(){
+  visionWords();
   statsWords();
   document.documentElement.lang=zh?'zh-CN':'en';
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
     title:tr('Check figures and statistics','引用之前，核对图片与数字'),
-    sub:tr('Find similar images, check reported p-values and inspect repeated decimal endings. Your files stay in this browser.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。文件只在当前浏览器处理。'),
+    sub:tr('Compare figures, recalculate p-values and inspect repeated decimal endings. Start locally and choose whether to request an AI review.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。先在本地检查，再按需开启 AI 复核。'),
     hint:tr('Drop PDFs, images or data files here','拖入 PDF、图片或数据文件'),
     choose:tr('Choose files','选择文件'),folder:tr('Open folder','导入文件夹'),demo:tr('Try a demo','试用示例'),
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset','恢复默认'),
@@ -73,6 +76,7 @@ function words(){
   $('clear').disabled=busy||!docs.length;
 }
 function reset(){
+  clearVision();
   resetStatsView();
   docs=[]; images=[]; hits=[]; done.clear(); failure=''; saturated=demo=false; pixels=0;pageSize=10;
 }
@@ -197,7 +201,7 @@ async function extract(file,doc){
     disableAutoFetch:true,stopAtErrors:doc.only});
   try{
     const book=await task.promise;
-    const layers=new Map(),first=images.length,omit=new Set(),keys=new Map();
+    const layers=new Map(),first=images.length,omit=new Set(),keys=new Map(),captions=new Map();
     for(let page=1;page<=book.numPages&&!cancelled;page++){
       $('status').textContent=doc.name+' · '+page+' / '+book.numPages;
       let pg;
@@ -215,7 +219,9 @@ async function extract(file,doc){
               for(const {fontName} of missing)if(pg.commonObjs.has(fontName))fonts.set(fontName,pg.commonObjs.get(fontName));
             }catch{doc.errors++;}
           }
-          scanText(doc.stats,pdfText(items,fonts),page);
+          const pageText=pdfText(items,fonts);
+          scanText(doc.stats,pageText,page);
+          captions.set(page,captionHints(items.map(i=>i.str).join(' ')));
         }catch{doc.stats.missed++;}
         if(doc.limit||doc.only)continue;
         const {fnArray:fn,argsArray:args}=await opsForPage();
@@ -268,6 +274,10 @@ async function extract(file,doc){
       images=images.filter(image=>!omit.has(image));
       doc.count=0;
       for(let i=first;i<images.length;i++)images[i].id=++doc.count;
+    }
+    for(const [page,hints] of captions){
+      const list=images.slice(first).filter(im=>im.page===page&&Math.max(im.w,im.h)>=160);
+      if(list.length===hints.length)list.forEach((im,j)=>im.caption=hints[j]);
     }
   }finally{await task?.destroy();task=null;}
 }
@@ -327,7 +337,7 @@ function compare(){
   });
 }
 async function start(files,isDemo=false){
-  if(busy||report)return;
+  if(busy||report||aiBusy)return;
   const only=$('statsOnly').checked;
   const list=[...files].filter(f=>/\.(pdf|csv|txt|tsv)$/i.test(f.name)||(!only&&/\.(png|jpe?g|webp)$/i.test(f.name)));
   if(!list.length&&!isDemo){$('status').textContent=tr('No supported files for this mode.','所选模式下没有支持的文件。');return;}
@@ -394,6 +404,13 @@ function card(m,id){
   el.innerHTML='<div class="bar"><span>'+scope+' · '+size+' · '+transform+rotation+'</span><span class="score">r = '+m.r.toFixed(4)+'</span></div><div class="pair"></div><div class="inspect"><canvas width="200" height="200"></canvas><div>'+picker+tr('Compare aligned areas','对齐区域叠加比较')+'<br>A <input type="range" aria-label="A / B" value="50"> B<div class="meta">'+tr('Check group labels, shared controls and figure credits.','对照原文核实组别、共用对照与图片来源。')+'</div></div><button></button></div>';
   let first,second,boxA,boxB;
   const slider=el.querySelector('input'), ctx=el.querySelector('canvas').getContext('2d');
+  if(visionMode!=='local'&&(m.guided||m.ai||visionMode==='deep'&&m.confirmed)){
+    const tag=document.createElement('div');tag.className='aiNote';
+    tag.textContent=[m.expanded?tr('Local panel search within the suggested figures','建议组图内本地逐分图匹配'):m.guided?tr('Proposed by Gemini · checked against pixels','Gemini 提议 · 本地像素验证通过'):
+      visionMode==='deep'&&m.confirmed?tr('Also found by guided search','深度搜索也命中此处'):'',
+      m.ai?tr('Gemini suggests ','Gemini 建议 · ')+decisionLabel(m.ai):''].filter(Boolean).join(' · ');
+    el.querySelector('.pair').before(tag);
+  }
   // Preserve the aspect of a strip on screen, including transposed matches.
   if(m.reason||m.context!=null||m.lanes){
     const note=document.createElement('div');note.className='meta';
@@ -481,7 +498,7 @@ function draw(){
   for(const id of ['slider','lbl','val'])$(id).hidden=cuts.byType;
   $('secondary').hidden=true;
   $('val').textContent=(+$('slider').value/100).toFixed(2);
-  if(busy)return;
+  if(busy||aiBusy)return;
   const results=$('results');
   const open=results.querySelector('details')?.open;
   const expanded=results.querySelector('.overview')?.open??false;
@@ -500,13 +517,15 @@ function draw(){
   const selectedHits=[],globalCut=+$('slider').value;
   let secondary=0;
   hits.forEach((m,i)=>{
+    if(m.guided&&visionMode!=='deep')return;
     if(m.r+1e-7<(cuts.byType?cuts[m.family]:globalCut)/100)return;
-    if(m.reason){secondary++;if(!cuts.showSecondary)return;}
+    if(m.reason||deprioritized(m)){secondary++;if(!cuts.showSecondary)return;}
     selectedHits.push(i);
   });
+  if(visionMode!=='local')selectedHits.sort((i,j)=>priority(hits[i])-priority(hits[j])||hits[j].r-hits[i].r);
   $('secondary').hidden=!secondary&&!cuts.showSecondary;
-  $('secondaryLabel').textContent=tr('Include lower-priority matches ('+secondary+'): graphics, possible channel overlays or weak context',
-    '同时显示 '+secondary+' 条低优先级匹配（疑似图表标注、荧光合并或周边证据弱）');
+  $('secondaryLabel').textContent=tr('Include lower-priority matches ('+secondary+'), including AI demotions',
+    '同时显示 '+secondary+' 条低优先级匹配，含 AI 建议降级的线索');
   const n=selectedHits.length;
   const h=document.createElement('h2');
   h.textContent=n?tr('Review queue · ','待复核线索 · ')+n:secondary?tr('Only lower-priority matches','仅有低优先级匹配'):tr('No matches above this threshold','当前阈值下未发现匹配');results.append(h);
@@ -514,6 +533,15 @@ function draw(){
   note.textContent=tr('Check the source before interpreting a match. A clear screen cannot establish reliability.','请结合原文判断相似区域。未检出匹配也不能证明论文可靠。');
   if(saturated)note.textContent+=tr(' Some repeated patterns or results reached the search limit. Split the batch for a deeper check.',' 部分重复模式或结果达到搜索上限，建议分批检查。');
   results.append(note);
+  if(visionMode==='deep'){
+    const hidden=hits.filter((m,i)=>m.guided&&!selectedHits.includes(i)).length;
+    if(hidden){
+      const show=document.createElement('button');
+      show.textContent=tr('See all candidates at 0.80 · '+hidden+' hidden deep matches','以 0.80 展开全部候选 · 含 '+hidden+' 条未显示的深度匹配');
+      show.onclick=()=>{setCuts({showSecondary:true});$('slider').value=80;pageSize=10;draw();};
+      results.append(show);
+    }
+  }
   for(const i of selectedHits.slice(0,pageSize))results.append(card(hits[i],i));
   if(n>pageSize){
     const more=document.createElement('button');more.textContent=tr('Show 10 more','再显示 10 条');
@@ -524,11 +552,12 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.10.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.11.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),cuts:cutSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
-    images:images.map(({url,g,small,color,...im},i)=>({...im,url:used.includes(i)?url:''})),
+    visionMode,aiSummary,
+    images:images.map(({url,g,small,color,caption,...im},i)=>({...im,url:used.includes(i)?url:''})),
     hits};
   const copy=new DOMParser().parseFromString(initial,'text/html');
   for(const id of ['pdf','pdfWorker','engine','saved'])copy.getElementById(id)?.remove();
@@ -537,7 +566,7 @@ $('save').onclick=()=>{
   copy.body.insertBefore(script,copy.body.querySelector('script'));
   download('BeforeYouCite-report.html','<!doctype html>\n'+copy.documentElement.outerHTML);
 };
-$('stop').onclick=()=>{cancelled=true;runner?.();task?.destroy().catch(()=>{});};
+$('stop').onclick=()=>{if(aiBusy){aiAbort?.abort();return;}cancelled=true;runner?.();task?.destroy().catch(()=>{});};
 $('clear').onclick=()=>{$('paste').value='';reset();words();draw();};
 $('lang').onclick=()=>{
   zh=!zh;
@@ -546,7 +575,7 @@ $('lang').onclick=()=>{
 };
 $('slider').oninput=()=>{pageSize=10;draw();};
 for(const id of ['byType','stripCut','regionCut','wholeCut','showSecondary'])$(id).onchange=()=>{pageSize=10;draw();};
-$('reset').onclick=()=>{$('slider').value=92;setCuts();pageSize=10;draw();};
+$('reset').onclick=()=>{$('slider').value=92;setCuts({byType:visionMode!=='local'});pageSize=10;draw();};
 $('demo').onclick=()=>start([],true);
 $('choose').onclick=()=>$('pick').click();$('folder').onclick=()=>$('dir').click();
 for(const id of ['pick','dir']) $(id).onchange=e=>{start(e.target.files);e.target.value='';};

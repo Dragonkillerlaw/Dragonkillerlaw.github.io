@@ -1,3 +1,20 @@
+BeforeYouCite v0.11.0 · three modes
+
+The same 44 PDFs, image coordinates and 40 preselected targets described below were used again. All 244 original candidates agreed in location, transformation and score within 0.000001. The API received extracted JPEGs or crops and available caption excerpts, with no target coordinates or review labels. Gemini 3.5 Flash-Lite completed 33 quick requests for 121 candidates in 32 papers, plus 44 full-figure requests covering 290 images. No response was substituted for a missing document.
+
+| Mode | Retracted papers / 14 | Target pairs / 40 | Newly recovered / 24 | Comparison papers / 30 | Comparison alerts |
+| --- | --- | --- | --- | --- | --- |
+| Local 0.92 | 9 | 15 | 0 | 15 | 37 |
+| Local type cutoffs | 10 | 16 | 0 | 16 | 37 |
+| AI quick, type cutoffs | 9 | 15 | 0 | 9 | 17 |
+| AI deep, type cutoffs | 9 | 15 | 0 | 12 | 22 |
+| AI deep, uniform 0.80, folded excluded | 9 | 17 | 2 | 15 | 33 |
+| All deep candidates including folded | 10 | 18 | 2 | 27 | 146 |
+
+None of 86 direct model proposals recovered a missing target. In an exploratory follow-up we searched additional panels of the same suggested images. Two previously missed microscopy pairs scored 0.8945 and 0.8206. Neither passed the 0.92 region default. Both papers already had matches. Both AI modes demoted a known overlap as a time sequence. The typed strip cutoff picked up one known pair missed by uniform 0.92. All results are specific to this development sample. The model may return different boxes on another run.
+
+The 30 comparison papers have no known matching notice in the sample. Their trigger rate estimates review burden, not a validated false-positive rate. The main queues contained 17 / 6 / 7 plausibly explained alerts and 20 / 11 / 15 unresolved alerts for local, quick and deep. Mean seconds per paper were 2.04 / 4.72 / 9.67. These are sums of measured phases including two service retries but excluding voluntary pacing between calls. We ran the local scanner once, reused the inputs and replayed responses against the identical browser requests to verify result lists. This is not a blind evaluation.
+
 BeforeYouCite v0.10.0 · paired PDF comparison
 
 The comparison uses the local v0.9.0 image preview with JPEG extraction and initial watermark fixes as its baseline. This is a development sample. Both versions used the same 44 PDF hashes, 643 pages, 40 preselected concerns in 14 retracted articles, and 30 comparison articles from PLOS ONE. Each PDF ran separately in Chrome. Each primary box must fall at least 80% inside its respective annotated region with the expected transformation. Either order is accepted. Multiple matches for one pair count once.

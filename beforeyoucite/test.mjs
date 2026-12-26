@@ -1,6 +1,38 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {scan} from './engine.mjs';
+import {guidedSearch,sameLocation,expandFigures} from './guided.mjs';
+import {deepRequest,reviewCodes,proposals,fastGroups,figureGroups} from './vision.mjs';
+
+test('proposed regions need matching pixel detail, including a reflected overlap',()=>{
+  const a=sample(71),b=sample(78),noise=sample(11);
+  for(let y=0;y<144;y++)for(let x=0;x<192;x++)b.g[y*192+191-x]=a.g[y*192+x];
+  const box=[40,40,960,960];
+  const r=guidedSearch([a,b,noise],[{a:0,b:1,A:box,B:box},{a:0,b:0,A:box,B:box},{a:0,b:2,A:box,B:box}]);
+  assert.equal(r.length,1);assert.equal(r[0].t,1);assert.ok(r[0].r>.99);
+  assert.ok(sameLocation(r[0],{...r[0],a:1,b:0}));
+});
+test('AI jobs remain within their document and only send selected fields',()=>{
+  const imgs=[0,1,0].map(doc=>({doc,w:320,h:240,url:'data:image/jpeg;base64,AQ==',name:'private.pdf',stats:'private'}));
+  assert.deepEqual(figureGroups(imgs,0),[[0,2]]);
+  assert.deepEqual(fastGroups([{a:0,b:1},{a:0,b:2},{a:0,b:0,reason:'graphic'},{a:0,b:0,guided:true}],imgs,0),[[1]]);
+  assert.ok(!JSON.stringify(deepRequest(imgs)).includes('private'));
+});
+test('a suggested figure pair can recover an adjacent mirrored subpanel',()=>{
+  const a=sample(53),b=sample(54),other=sample(55);
+  a.panels=b.panels=other.panels=[[20,30,90,65]];
+  for(let y=30;y<95;y++)for(let x=20;x<110;x++)b.g[y*192+129-x]=a.g[y*192+x];
+  const matches=expandFigures([a,b,other],[{a:0,b:1},{a:1,b:0}]);
+  assert.equal(matches.length,1);assert.ok(matches[0].expanded&&matches[0].r>.99);
+  assert.equal(matches[0].t,1);
+});
+test('malformed or incomplete reviews cannot hide existing candidates',()=>{
+  assert.throws(()=>reviewCodes([4,3],[{id:1,decision:'shared'},{id:1,decision:'shared'}]));
+  assert.throws(()=>reviewCodes([7],[{id:1,decision:'ignore'}]));
+  assert.equal(reviewCodes([7],[{id:1,decision:'uncertain'}]).get(7),'uncertain');
+  const r={a:1,b:2,A:[0,0,1000,1000],B:[0,0,200,200]};
+  assert.deepEqual(proposals([2,9],[r,{...r,a:3},{...r,B:[0,0,1,1001]},null]),[{...r,a:2,b:9}]);
+});
 
 function sample(seed){
   function noise(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return (seed>>>25)+55;}

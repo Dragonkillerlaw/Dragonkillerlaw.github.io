@@ -1,4 +1,4 @@
-BeforeYouCite developer notes · 0.10.0
+BeforeYouCite developer notes · 0.11.0
 
 [Open the app](https://dragonkillerlaw.github.io/beforeyoucite/) · [User guide / 中文指南](../README.md)
 
@@ -19,6 +19,11 @@ npm run build
 The build script inlines the app, CSS, matching worker and gzip-compressed PDF.js modules in index.html. Commit the regenerated file when changing the source. No npm dependencies are needed at runtime.
 
 What is measured
+
+- Local remains the default. The browser can optionally send requests directly to Gemini 3.5 Flash-Lite. Supply your own key when prompted. No developer key or intermediary server is included. Importing files never sends them. The application clears the password field on submission and keeps the key in the running request loop only. Reports cannot make model requests. A failed or interrupted batch keeps completed work in the current tab. Press Send again to request the remainder.
+- Quick review groups at most 12 non-folded, within-document candidates per sheet, with up to 380 characters per detected caption. A page is associated with captions only if counts agree. A clipped or mismatched caption can mislead the model. Graphics, shared controls, overlays and time sequences are folded. Uncertain and unexpected matches stay visible above the cutoff. Incomplete response lists do not change any priorities for that group.
+- Deep review reuses quick review, then sends groups of up to 12 full extracted images with a long side of at least 160 working pixels. Groups do not overlap. A group yields up to 12 pairs of normalized boxes. The local worker tries reflections, rotations, translation and modest scale changes. It also compares interiors of other panels in each nominated image pair. Up to 36 panels per image and 24 short-listed comparisons per image pair are used for this extra search. All new scores come from locally decoded JPEG previews. Candidate boxes must pass grayscale correlation, high-pass and residual checks. Agreement concentrated in few tiles may be folded. No AI-only box is a verified match.
+- Only the local algorithm compares different files. Key access, pricing, daily quota and privacy depend on the user's Google project. Cloud review is not suitable for confidential manuscripts. No generated report includes the key or caption fragments supplied to the model.
 
 - During PDF extraction the app accepts browser-decoded video frames as well as bitmaps. A failed image decoder need not terminate extraction of later operators on that page. The reader groups recurring small margin images by placement and a 24 × 24 RGBA sample. Page-shaped, faint, mostly transparent overlays are grouped by their sampled artwork. These classes are removed before comparison on recurrence across at least three pages in one document. Coverage lists exclusion counts. Unusual layouts can evade or confuse the filter.
 - The worker also searches for rows of at least three roughly aligned, separated bands of either polarity. Lane profiles screen candidates before correlation, edge and residual texture checks. Rows with even lane counts of six or more can also be tested as two halves. The search keeps up to 32 row descriptors per image, 900 per batch. This is a shape heuristic. It cannot identify a protein or rule out splices.

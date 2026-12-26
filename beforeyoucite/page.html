@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://generativelanguage.googleapis.com; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
 <title>BeforeYouCite · Figure & statistics review</title>
 <link rel="icon" href="data:,">
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.10.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.11.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
  <div><h1 id="title"></h1><p id="sub"></p></div>
@@ -21,6 +21,20 @@
  <input hidden id="pick" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.tsv" multiple>
  <input hidden id="dir" type="file" multiple webkitdirectory>
  </div>
+</section>
+<section id="vision" aria-labelledby="visionTitle">
+ <div class="bar"><span id="visionTitle"></span><div class="buttons" id="modes">
+  <button id="localMode" data-mode="local" aria-pressed="true"></button>
+  <button id="fastMode" data-mode="fast" aria-pressed="false"></button>
+  <button id="deepMode" data-mode="deep" aria-pressed="false"></button></div></div>
+ <p id="visionHint"></p>
+ <div id="sendPanel" hidden>
+  <p id="privacy"></p>
+  <div class="buttons"><input type="password" id="apiKey" autocomplete="off" spellcheck="false" aria-label="Gemini API Key">
+  <button id="sendAI" class="primary"></button>
+  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" id="getKey"></a></div>
+ </div>
+ <p id="aiState" role="status"></p>
 </section>
 <details id="pasteBox"><summary id="pasteTitle"></summary>
  <textarea id="paste" rows="5" maxlength="2000000" spellcheck="false" aria-labelledby="pasteTitle"></textarea>

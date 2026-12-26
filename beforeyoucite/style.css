@@ -21,6 +21,19 @@ button:disabled{cursor:default;opacity:.46}
 h1{font-size:clamp(31px,3.5vw,48px);line-height:1.16;letter-spacing:-.02em;margin:13px 0;text-wrap:balance}
 p,#status,.meta{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 #sub{font-size:17px;max-width:440px}
+#vision{padding:14px 18px;border:1px solid var(--line);background:white;border-radius:12px;margin-bottom:16px}
+#vision p{margin:7px 0 0;max-width:88ch}
+#vision p:empty{display:none}
+#vision .bar{gap:16px}
+#modes{gap:4px}
+#modes button{padding:6px 13px}
+#modes button[aria-pressed=true]{background:var(--deep);color:white;border-color:var(--deep)}
+#apiKey{font:inherit;font-size:15px;cursor:text;border:1px solid #a7bdb5;border-radius:6px;width:min(300px,100%);padding:8px}
+#sendPanel .buttons{margin-top:12px}
+#getKey,#aiState{color:var(--deep);font-size:15px}
+#privacy{color:var(--warm)}
+.aiNote{padding:6px 14px;font-size:15px;color:var(--deep);background:#edf6f2}
+@media(max-width:540px){#vision{padding:12px}#modes button{padding:6px 8px}#intro{gap:14px}}
 #drop{text-align:center;border:1px dashed #71a294;border-radius:14px;background:#e9f3ee;padding:28px 12px;color:var(--deep)}
 #drop.over{background:#cce8da;outline:2px solid var(--deep)}
 #drop .buttons{margin-top:18px;justify-content:center}
