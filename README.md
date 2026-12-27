@@ -1,4 +1,4 @@
-BeforeYouCite · v0.11.0
+BeforeYouCite · v0.12.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -10,9 +10,15 @@ Three modes / 三种模式
 
 - Local / 本地模式　Default, no model requests. Import files to scan. 本地初筛默认阈值为 0.92。
 - AI quick / AI 快速　Gemini 3.5 Flash-Lite reviews paired crops and available caption fragments. Open lower-priority matches to see possible benign explanations. AI 不会删除匹配，切回本地模式可忽略 AI 意见。
-- AI deep / AI 深度　Adds full extracted images, asks for regions and checks them and other panels in the nominated figures locally. 先点「AI 深度」，选择 PDF，在本地初筛完成后粘贴自己的 Gemini API 密钥，核对请求次数并点击「发送复核」。从快速切到深度时，会复用已完成的复核。需要查漏时可以降低分图阈值，或展开 0.80 的全部候选。低分匹配需要逐一核图。
+- AI deep / AI 深度　Checks suggested regions and independently searches for similar panels and strips in each batch of up to 12 figures. 先点「AI 深度」，选择 PDF，在本地初筛完成后粘贴自己的 Gemini API 密钥，核对请求次数并点击「发送复核」。从快速切到深度时，会复用已完成的复核。即使模型未指出位置，深度模式也会在每批组图内另查分图、条带及镜像。低分匹配需要逐一核图。
 
-AI modes start with type cutoffs of 0.89 / 0.92 / 0.97. The hosted app cannot read your Windows environment variables. Enter your own key only in a trusted copy. The app clears the field on submission. Requests use your Google project quota and may incur charges. Avoid confidential material. [Key management](https://aistudio.google.com/apikey) · [Pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Data terms](https://ai.google.dev/gemini-api/terms)
+The three type cutoffs are 0.89 for strips, 0.92 for panels and local matches, and 0.97 for whole images. New deep panel matches with edge and residual correlation both at least 0.80 use a separate adjustable cutoff starting at 0.80. Turning off type cutoffs applies one threshold to all matches.
+
+新增的深度分图候选如同时通过边缘与残差检查（两项相关系数均 ≥ 0.80），会使用独立的深度阈值，初值为 0.80。关闭「按类型设置」后，统一阈值对所有匹配生效。这些数值是开发样本上的试用起点。即使模型判断为时间序列，多处细节和周边纹理都高度一致时也会保留提示。请回原文看组别、时间点和共用对照。
+
+All three modes run the same local statistical checks. They can flag some inconsistent summaries and concentrated endings. They cannot identify how a dataset was generated. 统计检查在三个模式下完全相同。发现小数尾数集中或报告数字矛盾时，请先核查精度与分析方法。工具不能识别随机数生成器，也不能证明数据真实或虚假。
+
+ The hosted app cannot read your Windows environment variables. Enter your own key only in a trusted copy. The app clears the field on submission. Requests use your Google project quota and may incur charges. Avoid confidential material. [Key management](https://aistudio.google.com/apikey) · [Pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Data terms](https://ai.google.dev/gemini-api/terms)
 
 网页无法读取 Windows 环境变量。两个 AI 模式都需要手动确认发送，使用自己的 Google 项目额度，付费项目可能产生费用。快速模式会把候选图片裁剪和可用图注片段发送给 Google，深度模式还会发送完整提取图，可能包含整页扫描图片。不要发送未公开或敏感资料。只用本地模式可离线完成检查。
 

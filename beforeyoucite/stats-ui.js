@@ -173,6 +173,7 @@ function showTest(parent,doc,row,alpha){
   }
   if(row.repaired)node('div',div,tr('Interpreted df as ','自由度按以下数字复算 ')+row.repaired.join(', '),'meta');
   if(row.endPage)node('div',div,tr('Joined across pages. Verify against the PDF.','跨页拼接，请对照原文。'),'meta');
+  if(row.review==='rank')node('div',div,tr('Check the reported rank correlation method. No Pearson p-value was calculated.','请核对原文中的秩相关检验方法。此处未用 Pearson 公式复算 p 值。'),'meta');
   if(row.expected!=null){
     const prob=x=>x===0?'< 1e-300':fmt(x);
     const reasons={

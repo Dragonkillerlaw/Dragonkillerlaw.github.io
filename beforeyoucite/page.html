@@ -9,7 +9,7 @@
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.11.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.12.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
  <div><h1 id="title"></h1><p id="sub"></p></div>
@@ -49,7 +49,9 @@
  <div class="buttons" id="cuts" hidden>
  <label><span id="stripName"></span> <select id="stripCut"></select></label>
  <label><span id="regionName"></span> <select id="regionCut"></select></label>
- <label><span id="wholeName"></span> <select id="wholeCut"></select></label></div>
+ <label><span id="wholeName"></span> <select id="wholeCut"></select></label>
+ <label id="extraLabel" hidden><span id="extraName"></span> <select id="extraCut"></select></label></div>
+ <p id="extraHint" class="meta" hidden></p>
  </div>
  <div class="buttons"><button hidden id="stop"></button><button id="clear"></button><button id="save" class="primary"></button></div>
 </div>

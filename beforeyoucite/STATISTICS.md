@@ -1,4 +1,4 @@
-BeforeYouCite · Statistics in v0.11.0
+BeforeYouCite · Statistics in v0.12.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 
@@ -37,7 +37,8 @@ Other checks
 The six overview counts use different units. All files counts files with statistics enabled. Mismatches, method review and compatible results count inline expressions. The last two filters count table prompts and decimal groups. Use All files to see partial coverage warnings, other table relationships and decimal distributions. Unrecognized expressions have no automatic classification. A file without any recognized expressions is labeled separately. Version 0.7.0 changes the interface without changing the scoring rules.
 
 - In v0.6.0, method review is counted separately. A pending result has no classification and cannot trigger a significance-change label. Its reference values are unadjusted. Check the hypothesis, direction, exact test and correction in the paper.
-- For t, r and Z the reader computes both signed one-sided tails and the two-sided p. It uses local direction labels first and recognizes some earlier declarations such as “all tests were two-sided”. A prior mention of one-sided tests can supply a page reference. A different experiment on the same page may use a different method.
+- An unqualified r(df) uses the Pearson reference calculation. A nearby Spearman, Kendall or rank correlation label sends the result to method review without calculating a Pearson p-value. For example, Spearman r(18) = .50, p = .20 calls for manual review. A method named only in a separate section can be missed. Check the original test and how it handled ties. A standalone p-value or a correlation without the required degrees of freedom cannot be checked here.
+- For t, ordinary r and Z the reader computes both signed one-sided tails and the two-sided p. It uses local direction labels first and recognizes some earlier declarations such as “all tests were two-sided”. A prior mention of one-sided tests can supply a page reference. A different experiment on the same page may use a different method.
 - Without an explicit direction, a plausible one-sided explanation for a two-sided discrepancy leads to review. A large opposite tail on its own provides little information for a greater-than inequality, so this fallback excludes such inequalities. Explicitly two-sided results still have to agree with the two-sided calculation. If one-sided testing is specified without direction and neither direction fits, the result still receives a numeric prompt.
 - Nearby equivalence, adjustment and permutation cues can also lead to review. The app cannot reconstruct the equivalence margins or the family of comparisons. Text cues can be missed or attributed to the wrong test. A matching alternative does not establish a prespecified hypothesis.
 

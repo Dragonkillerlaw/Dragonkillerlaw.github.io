@@ -17,7 +17,13 @@ let docs=[],images=[],hits=[],done=new Set(),busy=false,demo=false,saturated=fal
 let cancelled=false,runner,task,failure='',pageSize=10;
 const LIMIT=250, PIXELS=45000000;
 let pixels=0;
-const typeDefaults={strip:89,region:92,whole:97};
+const typeDefaults={strip:89,region:92,whole:97,extra:80};
+function detailedMatch(m){
+  return m.guided&&m.family==='region'&&m.edge>=.8&&m.texture>=.8;
+}
+function matchCut(m,cuts){
+  return detailedMatch(m)?cuts.extra:cuts[m.family];
+}
 function setCuts(saved={}){
   $('byType').checked=!!saved.byType;
   $('showSecondary').checked=!!saved.showSecondary;
@@ -54,6 +60,8 @@ function words(){
     choose:tr('Choose files','选择文件'),folder:tr('Open folder','导入文件夹'),demo:tr('Try a demo','试用示例'),
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset','恢复默认'),
     byTypeLabel:tr('Set by type','按类型设置'),stripName:typeName('strip'),regionName:typeName('region'),wholeName:typeName('whole'),
+    extraName:tr('Deep · corroborated panels','深度 · 细节吻合的分图'),
+    extraHint:tr('For new panel matches with both edge and residual correlation ≥ 0.80, the deep cutoff replaces the panel cutoff. Turn off “Set by type” for one global cutoff.','深度搜索新增的分图中，边缘和去除行列趋势后的相关系数都达到 0.80 时，使用单独的深度阈值。关闭「按类型设置」可统一控制。'),
     stop:tr('Stop','停止'),clear:tr('Clear','清空'),save:tr('Export report','导出报告'),
     how:tr('How to interpret these results','如何理解检查结果'),
     explain:tr('Start at 0.92 or use adjustable type presets (strips 0.89, panels and local 0.92, whole 0.97). These are exploratory. Show lower-priority matches to check possible overlays, annotations or weak surrounding texture. Matching uses grayscale correlation. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','统一阈值默认 0.92，按类型可分别调整条带 0.89、分图与局部 0.92、整图 0.97。这些是试用起点。可展开低优先级结果，核实合并图、图表标注和周边纹理。分数为灰度相关系数。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。')
@@ -406,9 +414,11 @@ function card(m,id){
   const slider=el.querySelector('input'), ctx=el.querySelector('canvas').getContext('2d');
   if(visionMode!=='local'&&(m.guided||m.ai||visionMode==='deep'&&m.confirmed)){
     const tag=document.createElement('div');tag.className='aiNote';
-    tag.textContent=[m.expanded?tr('Local panel search within the suggested figures','建议组图内本地逐分图匹配'):m.guided?tr('Proposed by Gemini · checked against pixels','Gemini 提议 · 本地像素验证通过'):
+    tag.textContent=[m.sweep?tr('Independent local search in deep mode','深度模式 · 本地独立搜索'):m.expanded?tr('Local panel search within the suggested figures','建议组图内本地逐分图匹配'):m.guided?tr('Proposed by Gemini · checked against pixels','Gemini 提议 · 本地像素验证通过'):
       visionMode==='deep'&&m.confirmed?tr('Also found by guided search','深度搜索也命中此处'):'',
-      m.ai?tr('Gemini suggests ','Gemini 建议 · ')+decisionLabel(m.ai):''].filter(Boolean).join(' · ');
+      m.ai?tr('Gemini suggests ','Gemini 建议 · ')+decisionLabel(m.ai):'',
+      keepSequence(m)?tr('Check groups and times. Surrounding details also align.','周围细节也吻合，请核对组别和时间点。'):'',
+      m.guided?tr('Edges ','边缘 ')+m.edge.toFixed(3)+tr(' · residual ',' · 去行列趋势后 ')+m.texture.toFixed(3):''].filter(Boolean).join(' · ');
     el.querySelector('.pair').before(tag);
   }
   // Preserve the aspect of a strip on screen, including transposed matches.
@@ -495,6 +505,7 @@ function overview(results,open,selected){
 function draw(){
   const cuts=cutSettings();
   $('cuts').hidden=!cuts.byType;
+  $('extraLabel').hidden=$('extraHint').hidden=!cuts.byType||visionMode!=='deep';
   for(const id of ['slider','lbl','val'])$(id).hidden=cuts.byType;
   $('secondary').hidden=true;
   $('val').textContent=(+$('slider').value/100).toFixed(2);
@@ -518,7 +529,7 @@ function draw(){
   let secondary=0;
   hits.forEach((m,i)=>{
     if(m.guided&&visionMode!=='deep')return;
-    if(m.r+1e-7<(cuts.byType?cuts[m.family]:globalCut)/100)return;
+    if(m.r+1e-7<(cuts.byType?matchCut(m,cuts):globalCut)/100)return;
     if(m.reason||deprioritized(m)){secondary++;if(!cuts.showSecondary)return;}
     selectedHits.push(i);
   });
@@ -552,7 +563,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.11.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.12.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),cuts:cutSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
@@ -574,7 +585,7 @@ $('lang').onclick=()=>{
   words();draw();
 };
 $('slider').oninput=()=>{pageSize=10;draw();};
-for(const id of ['byType','stripCut','regionCut','wholeCut','showSecondary'])$(id).onchange=()=>{pageSize=10;draw();};
+for(const id of ['byType','stripCut','regionCut','wholeCut','extraCut','showSecondary'])$(id).onchange=()=>{pageSize=10;draw();};
 $('reset').onclick=()=>{$('slider').value=92;setCuts({byType:visionMode!=='local'});pageSize=10;draw();};
 $('demo').onclick=()=>start([],true);
 $('choose').onclick=()=>$('pick').click();$('folder').onclick=()=>$('dir').click();

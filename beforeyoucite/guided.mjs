@@ -1,19 +1,19 @@
 // Estimate the transform independently of the model. A proposed box only
 // defines a search area. A score is always measured on the two rasters.
-import {map,overlap,normalize,dot,grid,detail,residual,orders,splitPanels} from './engine.mjs';
+import {map,overlap,normalize,dot,grid,detail,residual,orders,splitPanels,bandRows} from './engine.mjs';
 const transforms=orders(40);
 function pixelBox(im,[y,x,b,r]){
   return [x*im.w/1000,y*im.h/1000,(r-x)*im.w/1000,(b-y)*im.h/1000];
 }
 // Warp each proposed region onto a small common lattice. Search first for
 // integer shifts including partial overlaps, then refine scale and translation.
-function coarseAlign(a,b,t){
+function coarseAlign(a,b,t,range=16){
   const n=32,warp=new Float32Array(n*n);
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
     const [i,j]=map(t,x,y,n);warp[i+j*n]=a[x+y*n];
   }
   let best=-1,params;
-  for(let dy=-16;dy<=16;dy++)for(let dx=-16;dx<=16;dx++){
+  for(let dy=-range;dy<=range;dy++)for(let dx=-range;dx<=range;dx++){
     const w=n-Math.abs(dx),h=n-Math.abs(dy);
     if(w*h<420)continue;
     let A=0,B=0,aa=0,bb=0,ab=0;
@@ -105,6 +105,118 @@ export function guidedSearch(images,regions){
     if(best)found.push({...best,a:m.a,b:m.b,proposal:idx});
   }
   return found.sort((a,b)=>b.r-a.r);
+}
+
+// An empty list of model boxes must not rule out a match. Work only within
+// the current group of figures. Keep all geometry in working-image pixels.
+// Narrow separators can disappear in the connected-component pass. Look
+// for repeated, mostly light columns on a dark horizontal montage.
+function cutMontage(im,[x,y,w,h]){
+  if(w<2.7*h||h<32)return [];
+  const seams=[0],step=Math.max(1,Math.floor(h/50));
+  let dark=0,n=0;
+  for(let i=2;i<w-2;i++){
+    let white=0,count=0;
+    for(let j=3;j<h-3;j+=step){
+      const v=im.g[(y+j)*im.w+x+i];
+      if(v>112)white++;
+      if(v<75)dark++;
+      count++;n++;
+    }
+    if(white>.8*count&&i-seams.at(-1)>4)seams.push(i);
+  }
+  if(dark<.6*n||seams.length<3)return [];
+  seams.push(w);
+  const boxes=[];
+  for(let i=1;i<seams.length;i++){
+    const len=seams[i]-seams[i-1];
+    if(len>.52*h&&len<1.9*h)boxes.push([x+seams[i-1]+.07*len,y+.07*h,.86*len,.86*h]);
+  }
+  return boxes.length>=3?boxes:[];
+}
+function sweepWindows(im){
+  const found=[];
+  function add(rect,band){
+    const [x,y,w,h]=rect;
+    if(w<32||h<9||w*h<900||x<1||y<1||x+w>=im.w||y+h>=im.h)return;
+    const aspect=w/h;
+    if(aspect<.4||aspect>22||found.some(p=>overlap(p.rect,rect)>.9&&Math.min(w*h,p.area)>.8*Math.max(w*h,p.area)))return;
+    const values=grid(im,rect,16),key=normalize(values,3);
+    if(!key)return;
+    const light=values.reduce((n,v)=>n+(v>240),0);
+    if(light>145&&!band)return;
+    found.push({rect,key,aspect,area:w*h,band});
+  }
+  for(const r of (im.panels||[]).slice(0,40)){
+    const [x,y,w,h]=r;
+    if(w<38||h<15)continue;
+    const sub=cutMontage(im,r);
+    if(sub.length){for(const box of sub)add(box,false);continue;}
+    const band=w/h>2.65;
+    if(band){
+      add([x+.025*w,y+.10*h,.95*w,.8*h],true);
+      if(w>5*h)for(const u of [0,.5])add([x+(u+.015)*w,y+.1*h,.47*w,.8*h],true);
+    }else{
+      // Inset away from lower-right panel letters and scale bars.
+      add([x+.065*w,y+.055*h,.76*w,.76*h],false);
+      // Adjoining rows of blots may have been extracted as one rectangle.
+      if(w>100&&w>1.35*h&&h<136){
+        for(const v of [0,.5])add([x+.03*w,y+(v+.045)*h,.94*w,.41*h],true);
+      }
+    }
+  }
+  for(const row of bandRows(im)){
+    add(row.box,true);
+    if(row.lanes>=6&&!(row.lanes%2)){
+      const [x,y,w,h]=row.box;
+      for(const u of [0,.5])add([x+u*w,y,w/2,h],true);
+    }
+  }
+  return found.slice(0,72);
+}
+export function panelSweep(images){
+  const all=[],results=[];
+  images.forEach((im,b)=>{
+    if(!im)return;
+    const trials=[];
+    for(const q of sweepWindows(im)){
+      for(const p of all){
+        if(p.band!==q.band||p.a===b&&overlap(p.rect,q.rect)>.05)continue;
+        if(Math.max(p.area,q.area)>2.5*Math.min(p.area,q.area))continue;
+        const ratio=p.aspect/q.aspect;
+        if(ratio<.72||ratio>1.39)continue;
+        let best=p.band?.62:.36,orientation=-1;
+        // Repetitive rows can look mirrored in a thumbnail. Preserve a
+        // second, unreflected hypothesis for subpixel verification.
+        const raw=dot(p.key,q.key,tileOrders[0]);
+        if(raw>best)trials.push({p,q,t:0,r:raw});
+        for(let t=1;t<4;t++){
+          const r=dot(p.key,q.key,tileOrders[t]);
+          if(r>best){best=r;orientation=t;}
+        }
+        if(orientation>=0&&best>raw)trials.push({p,q,t:orientation,r:best});
+      }
+      all.push({...q,a:b});
+    }
+    // Bound runtime even for dense plate layouts or repeated graphics.
+    for(const {p,q,t} of trials.sort((x,y)=>y.r-x.r).slice(0,32)){
+      const A=images[p.a],x=p.rect,y=q.rect;
+      const start=coarseAlign(p.gray??=grid(A,x,32),q.gray??=grid(im,y,32),t,7);
+      if(!start.params||start.r<(p.band?.75:.43))continue;
+      const hit=refine(A,im,x,y,start);
+      if(!hit)continue;
+      if(p.band){
+        // A common lane layout can dominate raw correlation. Require
+        // strong agreement after removing row and column profiles too.
+        if(hit.r<.96||hit.edge<.89||hit.texture<.94||Math.min(hit.boxA[3],hit.boxB[3])<12)continue;
+        hit.family='strip';
+      }else if(hit.edge<.76||hit.texture<.8)continue;
+      results.push({...hit,a:p.a,b,sweep:true});
+    }
+  });
+  // Prefer larger supporting rectangles among equally good matches.
+  const value=m=>m.r+.004*Math.log(m.boxA[2]*m.boxA[3]);
+  return results.sort((p,q)=>value(q)-value(p));
 }
 export function sameLocation(a,b){
   const close=(x,y)=>x&&y&&overlap(x,y)>.65;

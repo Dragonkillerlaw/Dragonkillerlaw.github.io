@@ -8,8 +8,13 @@ function decisionLabel(k){
     sequence:tr('Possible time series','疑似时间序列'),shared:tr('Possible shared control','疑似共享对照'),
     uncertain:tr('Uncertain','无法判断'),unexpected:tr('Review first','优先复核')}[k];
 }
+function keepSequence(m){
+  // A model sees crops with limited labels. Corroborating texture in the
+  // surround warrants a manual check of groups and acquisition times.
+  return m.ai==='sequence'&&m.votes>=2&&m.context>=.90&&m.r>=.92;
+}
 function deprioritized(m){
-  return visionMode!=='local'&&m.ai&&!['unexpected','uncertain'].includes(m.ai)&&!(visionMode==='deep'&&m.confirmed);
+  return visionMode!=='local'&&m.ai&&!['unexpected','uncertain'].includes(m.ai)&&!keepSequence(m)&&!(visionMode==='deep'&&m.confirmed);
 }
 function priority(m){
   if(m.reason||deprioritized(m))return 2;
@@ -41,7 +46,7 @@ function visionWords(){
   }
   $('vision').hidden=!!report&&!images.length;
   $('visionHint').textContent=local?tr('Runs in this browser. Files are not sent to a model.','本地运行，不向模型发送数据。'):
-    deep?tr('Quick review plus a search across full extracted images. Local checks cover suggested boxes and other panels.','先快速复核，再看提取的完整组图。本地用像素验证建议位置，并搜索这些组图中的其他分图。'):
+    deep?tr('After quick review, check suggested areas and independently compare panels and strips within each batch of up to 12 figures.','先快速复核，再核对建议位置。每批最多 12 张组图，另在本地独立比对分图和条带。'):
     tr('Gemini ranks local candidates. Possible explanations stay available under lower-priority matches.','用 Gemini 复核本地候选。有合理解释的匹配会折叠，可随时展开。');
   const jobs=jobsFor(visionMode);
   $('sendPanel').hidden=local||!!report||!jobs.length||busy;
@@ -79,9 +84,9 @@ async function visionRequest(body,key,signal){
   const text=value.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
   try{return JSON.parse(text);}catch{throw Error('shape');}
 }
-async function verifyProposals(regions,signal){
-  if(!regions.length)return [];
-  const ids=new Set(regions.flatMap(r=>[r.a,r.b]));
+async function verifyProposals(regions,signal,batch=[]){
+  const ids=new Set([...batch,...regions.flatMap(r=>[r.a,r.b])]);
+  if(!ids.size)return [];
   const rasters=[];
   for(const i of ids){
     const {url,w,h}=images[i],src=new Image();src.src=url;await src.decode();
@@ -143,7 +148,7 @@ async function runVision(){
         aiSummary[job]={kind,n:ids.length};
       }else{
         const boxes=proposals(ids,data);
-        const verified=await verifyProposals(boxes,signal);
+        const verified=await verifyProposals(boxes,signal,ids);
         signal.throwIfAborted();
         let added=0;
         for(const {m,prior} of verified){

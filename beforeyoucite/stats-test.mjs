@@ -80,6 +80,17 @@ test('directional alternatives are signed, rounded and separate from mismatches'
   assert.ok(Math.abs(s.rows[2].expected-.0249979)<1e-6);
   assert.ok(Math.abs(s.rows[3].tails.right-.0123848)<1e-6);
 });
+test('rank correlations need method review without a Pearson reference p',()=>{
+  const s=newStats();
+  scanText(s,'Pearson r(18)=.50, p=.20, Spearman r(18)=.50, p=.20. Kendall’s r(18)=.50, p=.025. '+
+    '秩相关 r(18)=.50,p=.20。r(18)=.50,p=.025 (Spearman). Pearson r(18)=.50,p=.025.');
+  assert.deepEqual(s.rows.map(x=>statusAt(x,.05)),['changed','unknown','unknown','unknown','unknown','ok']);
+  for(const row of s.rows.slice(1,5)){
+    assert.equal(row.review,'rank');
+    assert.equal(row.expected,undefined);
+    assert.equal(row.tails,undefined);
+  }
+});
 test('previous methods page, local exceptions, and independent documents',()=>{
   const s=newStats();
   scanText(s,'Statistical methods\nAll tests were two-sided.',1);

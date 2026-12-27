@@ -102,6 +102,15 @@ function rememberMethods(s,text,page){
   }
   methodMemory.set(s,mem);
 }
+// A nearby rank label can change the null distribution. Do not carry it
+// across tests, or borrow a label introducing the next statistic.
+function rankCorrelation(left,after){
+  const rank=/\b(?:Spearman|Kendall|rank(?:[\s‐‑-]+(?:order|based))?[\s‐‑-]+correlations?)\b|斯[皮比佩][尔爾]曼|肯[德达達][尔爾]|(?:秩|等[级級])相[关關]/i;
+  if(rank.test(left.split(/\bPearson\b|皮[尔爾][逊遜]/i).at(-1)))return true;
+  const suffix=after.split(/[。；;\n]|\.\s+/)[0];
+  return /^\s*(?:[(\[,]|(?:by|using|with|from)\b)/i.test(suffix)&&
+    !/\b(?:[trf]\s*[(\[]|z\s*=)/i.test(suffix)&&rank.test(suffix);
+}
 function methodAt(s,m,page,prefix=''){
   const before=prefix+m.input.slice(Math.max(0,m.index-450),m.index);
   const end=m.index+m[0].length;
@@ -111,7 +120,8 @@ function methodAt(s,m,page,prefix=''){
   const right=after.split(/[。；;]|\.\s+|\b(?:[tFrZ]\s*[(=]|post[- ]hoc)/i)[0];
   const local=(left+' '+right).replace(/\s+/g,' ');
   let special;
-  if(/\bTOST\b|equivalence (?:test|bound|limit)|two one[- ]sided|等效性检验/i.test(local))special='tost';
+  if(/^r$/i.test(m[1])&&rankCorrelation(left,after))special='rank';
+  else if(/\bTOST\b|equivalence (?:test|bound|limit)|two one[- ]sided|等效性检验/i.test(local))special='tost';
   else if(/\b(?:adjusted|corrected|permutation|bonferroni|holm|fdr)\b|校正|置换/i.test(local))special='adjusted';
   // A series of post-hoc comparisons may label only the first pairs.
   else if((before.match(/\bbonferroni\b/gi)||[]).length>=2)special='posthoc';
@@ -151,6 +161,7 @@ function checkTest(m,method){
   const {v:reported,half}=pNumber(p);
   const row={raw:m[0],kind,status:'unknown'};
   if(/[lI]/.test((df1||'')+(df2||'')))row.repaired=[a,...(df2?[b]:[])];
+  if(method.special==='rank')return {...row,review:'rank'};
   if(!Number.isFinite(reported)||!Number.isFinite(half)||half===0)return row;
   if((!z&&(!(a>0)||a>1e6))||(kind==='F'?!(b>0)||b>1e6:!!df2)||
      reported>1||Math.abs(x)>1e8||(kind==='r'&&Math.abs(x)>1)||

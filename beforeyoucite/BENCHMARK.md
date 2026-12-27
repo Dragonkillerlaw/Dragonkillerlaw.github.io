@@ -1,3 +1,23 @@
+BeforeYouCite v0.12.0 · independent panel and strip search
+
+We reran the same 44 PLOS ONE PDFs (643 pages) with the same 40 preselected concerns across 14 retracted papers and 30 comparison papers. Each PDF ran individually. The 244 original local candidates matched the previous run in coordinates, transform and score within 0.000001. All 77 request bodies matched the saved Gemini requests by SHA-256. The browser replayed the 33 quick and 44 full-figure responses without making new cloud calls.
+
+| Mode | Retracted papers / 14 | Targets / 40 | Recovered / 24 | Comparison papers / 30 | Comparison alerts |
+| --- | --- | --- | --- | --- | --- |
+| Local 0.92 | 9 | 15 | 0 | 15 | 37 |
+| Local type cutoffs | 10 | 16 | 0 | 16 | 37 |
+| AI quick | 10 | 16 | 0 | 9 | 17 |
+| AI deep | 14 | 26 | 10 | 12 | 24 |
+| AI deep, uniform 0.92 | 14 | 24 | 9 | 13 | 24 |
+| AI deep, uniform 0.80 | 14 | 26 | 10 | 15 | 35 |
+| Deep including folded, 0.80 | 14 | 27 | 11 | 28 | 175 |
+
+The denominator of 24 refers to targets missing from the entire original local pool. The v0.11.0 deep pool reached two of them below its default cutoffs. Both are now visible. The independent local sweep supplied all ten recovered default matches, including five microscopy pairs and five blot pairs. One more small microscopy pair had spatially concentrated support and was folded. Default deep coverage was 17/24 microscopy, 9/12 strips and 0/4 flow plots. The local time-sequence safeguard retained an existing match suppressed by the previous AI review.
+
+Comparison papers lack a known relevant notice in this sample. The trigger rate measures review burden. Of the 24 comparison alerts in deep mode, seven had plausible benign explanations and 17 remain unresolved. This sample informed development, including the extra preset. Coverage on other journals and held-out papers is unknown. Two comparison scans reached local resource limits. The statistical reader was outside this image benchmark.
+
+Mean local scan time was 3.06 s per paper and additional local verification took 1.21 s. With the recorded API times and crop preparation, estimated quick and deep totals are 5.74 and 11.73 s (medians 3.90 and 8.89 s). They include two historical service retries and exclude voluntary request pacing. These are estimates for fixed model outputs. A new service run can change both output and latency.
+
 BeforeYouCite v0.11.0 · three modes
 
 The same 44 PDFs, image coordinates and 40 preselected targets described below were used again. All 244 original candidates agreed in location, transformation and score within 0.000001. The API received extracted JPEGs or crops and available caption excerpts, with no target coordinates or review labels. Gemini 3.5 Flash-Lite completed 33 quick requests for 121 candidates in 32 papers, plus 44 full-figure requests covering 290 images. No response was substituted for a missing document.

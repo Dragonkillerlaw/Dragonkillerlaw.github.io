@@ -705,19 +705,52 @@ export function scan(images,progress=()=>{}){
   for(const hit of ranked)classify(hit,images);
   return {panels,hits:ranked,saturated:saturated||hits.length>5000};
 }
-export {map,overlap,normalize,dot,grid,detail,residual,orders};
+// Apply these checks only to the deeper sweep, leaving the original quick
+// review inputs intact. Fold probable annotations rather than discarding them.
+function deepAppearance(m,images){
+  const copy={...m,panel:true,lanes:m.family==='strip'};
+  classify(copy,images);
+  const A=images[m.a],B=images[m.b],p=patchStats(A,m.boxA),q=patchStats(B,m.boxB);
+  if(m.family==='strip'){
+    if([p,q].every(v=>v.color>4&&v.flat>.6))return 'graphic';
+    if(m.sweep&&copy.reason==='graphic'&&m.edge>.93&&m.texture>.96&&
+       [p,q].every(v=>v.black>.4&&v.white<.5))return m.reason;
+    return copy.reason;
+  }
+  if(copy.reason)return copy.reason;
+  // In a dark multichannel view the same field may be shown with an
+  // added stain. Look for a retained channel and changed colour mix.
+  if(m.a===m.b&&!m.t&&[p,q].every(v=>v.gray<80&&v.color>.55)){
+    const common=p.ch.some((c,i)=>Math.min(c*p.color,q.ch[i]*q.color)>.25);
+    if(common&&p.ch.some((v,i)=>Math.abs(v-q.ch[i])>.08))return 'merge';
+  }
+  // High-frequency repeating bar fills may survive the 40x40 resampling.
+  const hatch=(im,[x,y,w,h])=>{
+    if(Math.min(w,h)<28)return false;
+    let dx=0,dy=0;
+    const u=Math.round(x+w/2),v=Math.round(y+h/2);
+    for(let r=-10;r<=10;r++)for(let c=-10;c<=10;c++){
+      const k=(v+r)*im.w+u+c;
+      dx+=Math.abs(im.g[k]-im.g[k+1]);dy+=Math.abs(im.g[k]-im.g[k+im.w]);
+    }
+    return Math.min(dx,dy)>441*25&&periodic(im,{x:u,y:v});
+  };
+  if(hatch(A,m.boxA)&&hatch(B,m.boxB))return 'graphic';
+}
+export {map,overlap,normalize,dot,grid,detail,residual,orders,bandRows};
 /* GUIDED */
 if(typeof self!=='undefined' && typeof document==='undefined'){
   self.onmessage=e=>{
     if(!e.data.regions)return self.postMessage(scan(e.data,n=>self.postMessage({n})));
     const verified=guidedSearch(e.data.images,e.data.regions),results=[];
-    verified.push(...expandFigures(e.data.images,e.data.regions));
+    verified.push(...panelSweep(e.data.images),...expandFigures(e.data.images,e.data.regions));
     const pool=[...e.data.prior];
     for(const m of verified){
-      const appearance={...m,panel:true};
-      classify(appearance,e.data.images);
-      m.reason=appearance.reason;
+      m.reason=deepAppearance(m,e.data.images);
       const prior=pool.findIndex(other=>sameLocation(m,other));
+      // Supplemental sweeps must not revive a local result that the model
+      // identified as a plausible overlay or shared control.
+      if(m.sweep&&prior>=0)continue;
       results.push({m,prior});if(prior<0)pool.push(m);
     }
     self.postMessage(results);

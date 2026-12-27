@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {scan} from './engine.mjs';
-import {guidedSearch,sameLocation,expandFigures} from './guided.mjs';
+import {guidedSearch,sameLocation,expandFigures,panelSweep} from './guided.mjs';
 import {deepRequest,reviewCodes,proposals,fastGroups,figureGroups} from './vision.mjs';
 
 test('proposed regions need matching pixel detail, including a reflected overlap',()=>{
@@ -25,6 +25,14 @@ test('a suggested figure pair can recover an adjacent mirrored subpanel',()=>{
   const matches=expandFigures([a,b,other],[{a:0,b:1},{a:1,b:0}]);
   assert.equal(matches.length,1);assert.ok(matches[0].expanded&&matches[0].r>.99);
   assert.equal(matches[0].t,1);
+});
+test('independent deep sweep checks separated regions when the model proposes nothing',()=>{
+  const a=sample(751),unrelated=sample(96);
+  a.panels=unrelated.panels=[[8,17,76,63],[100,17,76,63]];
+  for(let y=17;y<80;y++)for(let x=8;x<84;x++)a.g[y*192+x+92]=a.g[y*192+x];
+  const matches=panelSweep([,a,unrelated]);
+  assert.equal(matches.length,1);
+  assert.ok(matches[0].sweep&&matches[0].a===1&&matches[0].b===1&&matches[0].r>.999);
 });
 test('malformed or incomplete reviews cannot hide existing candidates',()=>{
   assert.throws(()=>reviewCodes([4,3],[{id:1,decision:'shared'},{id:1,decision:'shared'}]));
