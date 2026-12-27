@@ -1,8 +1,26 @@
-BeforeYouCite · Statistics in v0.12.0
+BeforeYouCite · Statistics in v0.13.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 
 Reading the results
+
+Correlation matrices and exact repeats
+
+Choose comma-separated input, paste this synthetic matrix and open Table alerts.
+
+```csv
+Correlation,A,B,C
+A,1,.90,.90
+B,.90,1,-.90
+C,.90,-.90,1
+```
+
+Each pair is in range, yet the three coefficients together imply a negative determinant even allowing for rounding. This is a consistency check for correlations calculated on the same observations by the same method. Pairwise deletion, different samples, two groups printed on opposite triangles or reliability estimates on the diagonal can explain a prompt.
+
+- Supply one CSV or TSV matrix per file or paste, with 2–64 unique labels repeated in the same order down the first column. A lower triangle is sufficient. Put Correlation or 相关矩阵 in the top-left cell if more than one diagonal entry is missing or different from 1. The reader checks range, diagonal, symmetry and each complete three-variable determinant. Either side of the diagonal supplies a pair. A pair absent from both sides stays missing. The report shows the number of complete triples examined and up to 100 prompts.
+- Each coefficient can vary by half a unit in its last printed digit. Mirrored intervals must overlap. For complete matrices the reader also tries to find a vector x for which even an upper bound on xᵀRx is negative. The vector shown is in column order with trailing zeros omitted. An inconclusive bound or an empty prompt list cannot certify that a matrix is feasible.
+- Exact repeats are separate from the adjustable decimal-ending filter. At least half of 20 or more numeric entries in one column and unit must equal the same non-integer for a value prompt. For example, 100 copies of 0.72 yield one prompt. A row prompt requires two or more matching complete rows with at least two numeric cells, including a non-integer. Text columns must match after trimming. Equivalent decimals such as .720 and 0.72 match. Blank and common missing markers exclude a row. Percentages stay separate. The report lists the first 100 matching line positions.
+- Use structured data or a pasted column. These checks skip PDF body text and inputs over 100,000 cells. Repeated settings, fixed increments, rounding and replicate measurements are common explanations. Neither these patterns nor their absence can establish whether a random number generator produced the data.
 
 Descriptive statistics in v0.9.0
 
@@ -37,7 +55,8 @@ Other checks
 The six overview counts use different units. All files counts files with statistics enabled. Mismatches, method review and compatible results count inline expressions. The last two filters count table prompts and decimal groups. Use All files to see partial coverage warnings, other table relationships and decimal distributions. Unrecognized expressions have no automatic classification. A file without any recognized expressions is labeled separately. Version 0.7.0 changes the interface without changing the scoring rules.
 
 - In v0.6.0, method review is counted separately. A pending result has no classification and cannot trigger a significance-change label. Its reference values are unadjusted. Check the hypothesis, direction, exact test and correction in the paper.
-- An unqualified r(df) uses the Pearson reference calculation. A nearby Spearman, Kendall or rank correlation label sends the result to method review without calculating a Pearson p-value. For example, Spearman r(18) = .50, p = .20 calls for manual review. A method named only in a separate section can be missed. Check the original test and how it handled ties. A standalone p-value or a correlation without the required degrees of freedom cannot be checked here.
+- An unqualified r(df) uses the Pearson reference calculation. A nearby Spearman, Kendall or rank correlation label sends the result to method review without calculating a Pearson p-value. For example, Spearman r(18) = .50, p = .20 calls for manual review. A method named only in a separate section can be missed. Check the original test and how it handled ties.
+- For simple correlations with an adjacent n, the reader assumes independent pairs and df = n − 2. For example, r = .50, p = .20, n = 20 gives a two-sided reference p of about .02477. It also accepts n immediately before r or between r and p. Check the actual number of complete pairs. Nearby partial, weighted and repeated-measure cues can defer this calculation. A standalone p-value or a correlation without degrees of freedom or an adjacent sample size cannot be checked here.
 - For t, ordinary r and Z the reader computes both signed one-sided tails and the two-sided p. It uses local direction labels first and recognizes some earlier declarations such as “all tests were two-sided”. A prior mention of one-sided tests can supply a page reference. A different experiment on the same page may use a different method.
 - Without an explicit direction, a plausible one-sided explanation for a two-sided discrepancy leads to review. A large opposite tail on its own provides little information for a greater-than inequality, so this fallback excludes such inequalities. Explicitly two-sided results still have to agree with the two-sided calculation. If one-sided testing is specified without direction and neither direction fits, the result still receives a numeric prompt.
 - Nearby equivalence, adjustment and permutation cues can also lead to review. The app cannot reconstruct the equivalence margins or the family of comparisons. Text cues can be missed or attributed to the wrong test. A matching alternative does not establish a prespecified hypothesis.

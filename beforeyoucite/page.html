@@ -9,7 +9,7 @@
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.12.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.13.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
  <div><h1 id="title"></h1><p id="sub"></p></div>
@@ -25,6 +25,7 @@
 <section id="vision" aria-labelledby="visionTitle">
  <div class="bar"><span id="visionTitle"></span><div class="buttons" id="modes">
   <button id="localMode" data-mode="local" aria-pressed="true"></button>
+  <button id="localDeepMode" data-mode="localDeep" aria-pressed="false"></button>
   <button id="fastMode" data-mode="fast" aria-pressed="false"></button>
   <button id="deepMode" data-mode="deep" aria-pressed="false"></button></div></div>
  <p id="visionHint"></p>
@@ -35,11 +36,12 @@
   <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" id="getKey"></a></div>
  </div>
  <p id="aiState" role="status"></p>
+ <button hidden id="resumeLocal"></button>
 </section>
 <details id="pasteBox"><summary id="pasteTitle"></summary>
  <textarea id="paste" rows="5" maxlength="2000000" spellcheck="false" aria-labelledby="pasteTitle"></textarea>
  <div class="buttons"><select id="format" aria-labelledby="pasteTitle"><option value="text"></option><option value="tsv"></option><option value="csv"></option></select>
- <button id="runText" class="primary"></button><button id="tryStats"></button></div>
+ <button id="runText" class="primary"></button><button id="tryStats"></button><button id="tryMatrix"></button></div>
  <p id="pasteNote"></p></details>
 <div class="bar controls">
  <div class="threshold"><label for="slider" id="lbl"></label> <output id="val">0.92</output>
@@ -50,6 +52,7 @@
  <label><span id="stripName"></span> <select id="stripCut"></select></label>
  <label><span id="regionName"></span> <select id="regionCut"></select></label>
  <label><span id="wholeName"></span> <select id="wholeCut"></select></label>
+ <label id="flowLabel" hidden><span id="flowName"></span> <select id="flowCut"></select></label>
  <label id="extraLabel" hidden><span id="extraName"></span> <select id="extraCut"></select></label></div>
  <p id="extraHint" class="meta" hidden></p>
  </div>

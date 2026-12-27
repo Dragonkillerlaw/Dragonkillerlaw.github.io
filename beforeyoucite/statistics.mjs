@@ -73,6 +73,23 @@ export function pdfText(items,fonts){
 // Scientific notation keeps the printed mantissa for rounding. Accept a PDF superscript
 // flattened to 10-6, but never consume just the "10" of an unsupported exponent.
 const testRE=/(?<![\w.])(?:(F|t|r|[χΧx]\s*(?:²|\^?2)|chi[- ]?(?:square[d]?|2))\s*[(\[]\s*([\dlI]+(?:\.\d+)?)\s*(?:[,;，]\s*([\dlI]+(?:\.\d+)?))?\s*(?:[,;，]\s*N\s*=\s*\d+)?\s*[)\]]|(z))\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;，；]?\s*p\s*(<=|>=|[=<>≤≥])\s*(10\s*\^?\s*-\s*\d+|(?:\d*\.\d+|\d+)(?:\s*(?:e|[×x*]\s*10\s*\^?)\s*[+-]?\s*\d+)?)(?![\w%]|\.\d|\s*(?:[×x*]\s*10|\^|[⁻⁺]))/gi;
+// Accept a sample size only when it is attached directly to the reported
+// correlation and p. Never borrow a study-wide N from another sentence.
+const sampleCorrelationRE=/(?<![\w.])(?:n\s*=\s*(\d+)\s*[,;]\s*)?r\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;]\s*(?:n\s*=\s*(\d+)\s*[,;]\s*)?p\s*(<=|>=|[=<>≤≥])\s*(10\s*\^?\s*-\s*\d+|(?:\d*\.\d+|\d+)(?:\s*(?:e|[×x*]\s*10\s*\^?)\s*[+-]?\s*\d+)?)(?![\w%]|\.\d|\s*(?:[×x*]\s*10|\^|[⁻⁺]))(?:\s*,\s*n\s*=\s*(\d+)(?!\w|\.\d))?/gi;
+function* reportedTests(text){
+  const ordinary=text.matchAll(testRE);
+  let next=ordinary.next().value;
+  for(const match of text.matchAll(sampleCorrelationRE)){
+    const [raw,first,r,middle,op,p,last]=match;
+    const sizes=[first,middle,last].filter(Boolean);
+    if(sizes.length!==1||+sizes[0]<3||+sizes[0]>1e6)continue;
+    while(next&&next.index<match.index){yield next;next=ordinary.next().value;}
+    const n=+sizes[0];
+    yield Object.assign([raw,'r',String(n-2),undefined,undefined,r,op,p],{n,index:match.index,input:text});
+  }
+  if(next)yield next;
+  yield* ordinary;
+}
 function pNumber(token){
   const v=token.replace(/\s/g,'').replace(/^10\^?-(\d+)$/,'1e-$1').replace(/[×x*]10\^?/i,'e');
   const [mantissa,exponent]=v.toLowerCase().split('e');
@@ -121,6 +138,7 @@ function methodAt(s,m,page,prefix=''){
   const local=(left+' '+right).replace(/\s+/g,' ');
   let special;
   if(/^r$/i.test(m[1])&&rankCorrelation(left,after))special='rank';
+  else if(m.n&&/\b(?:partial|adjusted|weighted|clustered|repeated[- ]measures?|robust)\b|偏相关|加权|重复测量/i.test(local))special='sampleMethod';
   else if(/\bTOST\b|equivalence (?:test|bound|limit)|two one[- ]sided|等效性检验/i.test(local))special='tost';
   else if(/\b(?:adjusted|corrected|permutation|bonferroni|holm|fdr)\b|校正|置换/i.test(local))special='adjusted';
   // A series of post-hoc comparisons may label only the first pairs.
@@ -162,6 +180,8 @@ function checkTest(m,method){
   const row={raw:m[0],kind,status:'unknown'};
   if(/[lI]/.test((df1||'')+(df2||'')))row.repaired=[a,...(df2?[b]:[])];
   if(method.special==='rank')return {...row,review:'rank'};
+  if(method.special==='sampleMethod')return {...row,review:'sampleMethod'};
+  if(m.n)row.sample=m.n;
   if(!Number.isFinite(reported)||!Number.isFinite(half)||half===0)return row;
   if((!z&&(!(a>0)||a>1e6))||(kind==='F'?!(b>0)||b>1e6:!!df2)||
      reported>1||Math.abs(x)>1e8||(kind==='r'&&Math.abs(x)>1)||
@@ -279,7 +299,7 @@ export function scanText(s,input,page=0,format='text'){
     return line;
   }
   const chunks=[];let offset=0;
-  for(const m of text.matchAll(testRE)){
+  for(const m of reportedTests(text)){
     if(s.rows.length>=2000){s.limited=true;break;}
     s.rows.push({...checkTest(m,methodAt(s,m,page)),loc:location(m.index)});
     chunks.push(text.slice(offset,m.index),m[0].replace(/[^\n]/g,' '));offset=m.index+m[0].length;

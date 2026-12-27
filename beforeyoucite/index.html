@@ -41,7 +41,8 @@ p,#status,.meta{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 #getKey,#aiState{color:var(--deep);font-size:15px}
 #privacy{color:var(--warm)}
 .aiNote{padding:6px 14px;font-size:15px;color:var(--deep);background:#edf6f2}
-@media(max-width:540px){#vision{padding:12px}#modes button{padding:6px 8px}#intro{gap:14px}}
+#resumeLocal{margin-top:10px}
+@media(max-width:540px){#vision{padding:12px}#modes{display:grid;grid-template-columns:1fr 1fr;width:100%}#modes button{padding:6px 8px}#intro{gap:14px}}
 #drop{text-align:center;border:1px dashed #71a294;border-radius:14px;background:#e9f3ee;padding:28px 12px;color:var(--deep)}
 #drop.over{background:#cce8da;outline:2px solid var(--deep)}
 #drop .buttons{margin-top:18px;justify-content:center}
@@ -142,7 +143,7 @@ header .bar{min-height:64px}
 </style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.12.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.13.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
  <div><h1 id="title"></h1><p id="sub"></p></div>
@@ -158,6 +159,7 @@ header .bar{min-height:64px}
 <section id="vision" aria-labelledby="visionTitle">
  <div class="bar"><span id="visionTitle"></span><div class="buttons" id="modes">
   <button id="localMode" data-mode="local" aria-pressed="true"></button>
+  <button id="localDeepMode" data-mode="localDeep" aria-pressed="false"></button>
   <button id="fastMode" data-mode="fast" aria-pressed="false"></button>
   <button id="deepMode" data-mode="deep" aria-pressed="false"></button></div></div>
  <p id="visionHint"></p>
@@ -168,11 +170,12 @@ header .bar{min-height:64px}
   <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" id="getKey"></a></div>
  </div>
  <p id="aiState" role="status"></p>
+ <button hidden id="resumeLocal"></button>
 </section>
 <details id="pasteBox"><summary id="pasteTitle"></summary>
  <textarea id="paste" rows="5" maxlength="2000000" spellcheck="false" aria-labelledby="pasteTitle"></textarea>
  <div class="buttons"><select id="format" aria-labelledby="pasteTitle"><option value="text"></option><option value="tsv"></option><option value="csv"></option></select>
- <button id="runText" class="primary"></button><button id="tryStats"></button></div>
+ <button id="runText" class="primary"></button><button id="tryStats"></button><button id="tryMatrix"></button></div>
  <p id="pasteNote"></p></details>
 <div class="bar controls">
  <div class="threshold"><label for="slider" id="lbl"></label> <output id="val">0.92</output>
@@ -183,6 +186,7 @@ header .bar{min-height:64px}
  <label><span id="stripName"></span> <select id="stripCut"></select></label>
  <label><span id="regionName"></span> <select id="regionCut"></select></label>
  <label><span id="wholeName"></span> <select id="wholeCut"></select></label>
+ <label id="flowLabel" hidden><span id="flowName"></span> <select id="flowCut"></select></label>
  <label id="extraLabel" hidden><span id="extraName"></span> <select id="extraCut"></select></label></div>
  <p id="extraHint" class="meta" hidden></p>
  </div>
@@ -746,11 +750,21 @@ function grid(im,rect,n){
   const [x,y,w,h]=rect,a=new Float32Array(n*n);
   // Average subpixels when scaling down to avoid aliasing small structures.
   const nx=Math.min(6,Math.ceil(w/n)),ny=Math.min(6,Math.ceil(h/n));
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    let v=0;
-    for(let r=0;r<ny;r++)for(let c=0;c<nx;c++)
-      v+=sample(im.g,im.w,x+(i+(c+.5)/nx)*w/n-.5,y+(j+(r+.5)/ny)*h/n-.5);
-    a[j*n+i]=v/(nx*ny);
+  // Refinement samples many nearly aligned boxes. Reuse each x coordinate
+  // across rows and keep the original summation order for each output cell.
+  const xs=new Float64Array(n*nx),row=new Float64Array(n);
+  for(let i=0;i<n;i++)for(let c=0;c<nx;c++)xs[i*nx+c]=x+(i+(c+.5)/nx)*w/n-.5;
+  for(let j=0;j<n;j++){
+    row.fill(0);
+    for(let r=0;r<ny;r++){
+      const z=y+(j+(r+.5)/ny)*h/n-.5;
+      for(let i=0;i<n;i++){
+        let v=row[i];
+        for(let c=0;c<nx;c++)v+=sample(im.g,im.w,xs[i*nx+c],z);
+        row[i]=v;
+      }
+    }
+    for(let i=0;i<n;i++)a[j*n+i]=row[i]/(nx*ny);
   }
   return a;
 }
@@ -946,8 +960,8 @@ function addedChannel(a,b){
   return a.ch[channel]>.53&&ratio>.78&&ratio<1.22&&
     a.ch.some((v,i)=>i!==channel&&b.ch[i]*b.color-v*a.color>Math.max(.42,v*a.color*.45));
 }
-function classify(m,images){
-  const A=images[m.a],B=images[m.b],p=patchStats(A,m.boxA),q=patchStats(B,m.boxB);
+function classify(m,images,p=patchStats(images[m.a],m.boxA),q=patchStats(images[m.b],m.boxB)){
+  const A=images[m.a];
   const strip=m.lanes||m.panel&&m.boxA[2]>3*m.boxA[3];
   m.family=strip?'strip':m.boxA?'region':'whole';
   if(m.a===m.b&&!m.t&&!m.deg&&m.boxA){
@@ -1103,8 +1117,8 @@ function scan(images,progress=()=>{}){
 // review inputs intact. Fold probable annotations rather than discarding them.
 function deepAppearance(m,images){
   const copy={...m,panel:true,lanes:m.family==='strip'};
-  classify(copy,images);
   const A=images[m.a],B=images[m.b],p=patchStats(A,m.boxA),q=patchStats(B,m.boxB);
+  classify(copy,images,p,q);
   if(m.family==='strip'){
     if([p,q].every(v=>v.color>4&&v.flat>.6))return 'graphic';
     if(m.sweep&&copy.reason==='graphic'&&m.edge>.93&&m.texture>.96&&
@@ -1358,6 +1372,33 @@ function sameLocation(a,b){
     ||a.a===b.b&&a.b===b.a&&close(a.boxA,b.boxB)&&close(a.boxB,b.boxA));
 }
 
+// Results index the original hit list followed by every new match in order.
+// Run the independent searches first so their matches remain available when
+// switching from AI review to local review, even on overlapping proposals.
+function checkDeepBatch({images,regions=[],prior=[],localDeep=false,skipSweep=false},flowSearch){
+  const pool=prior.slice(),results=[];
+  function collect(matches,independent){
+    for(const m of matches){
+      const index=pool.findIndex(other=>sameLocation(m,other));
+      if(independent&&index>=0)continue;
+      // Flow plots have their own annotation masks and texture checks.
+      if(!m.flow)m.reason=deepAppearance(m,images);
+      results.push({m,prior:index});
+      if(index<0)pool.push(m);
+    }
+  }
+  if(localDeep||!skipSweep){
+    collect(flowSearch(images),true);
+    collect(panelSweep(images),true);
+  }
+  if(!localDeep&&regions.length){
+    const available=regions.filter(m=>images[m.a]&&images[m.b]);
+    collect(guidedSearch(images,available),false);
+    collect(expandFigures(images,available),false);
+  }
+  return results;
+}
+
 // The model can identify the right figures but point to an adjacent panel.
 // Search *only* image pairs proposed by the model. The alternate segmentation
 // suppresses near-white JPEG seams. Scores still use the original luminance.
@@ -1406,21 +1447,184 @@ function expandFigures(images,regions){
   return found.sort((a,b)=>b.r-a.r);
 }
 
-if(typeof self!=='undefined' && typeof document==='undefined'){
-  self.onmessage=e=>{
-    if(!e.data.regions)return self.postMessage(scan(e.data,n=>self.postMessage({n})));
-    const verified=guidedSearch(e.data.images,e.data.regions),results=[];
-    verified.push(...panelSweep(e.data.images),...expandFigures(e.data.images,e.data.regions));
-    const pool=[...e.data.prior];
-    for(const m of verified){
-      m.reason=deepAppearance(m,e.data.images);
-      const prior=pool.findIndex(other=>sameLocation(m,other));
-      // Supplemental sweeps must not revive a local result that the model
-      // identified as a plausible overlay or shared control.
-      if(m.sweep&&prior>=0)continue;
-      results.push({m,prior});if(prior<0)pool.push(m);
+// Framed filled histograms and sparse dot plots only. Never compare axes,
+// legends or captions. Similar curves alone are not evidence of shared data:
+// require matching small-scale irregularities away from the frame as well.
+function flowFrames({g,w,h}){
+  const tops=[],bottoms=[],boxes=[];
+  for(let y=3;y<h-4;y++){
+    const start=y*w;
+    for(let x=0;x<w;){
+      if(g[start+x]>=235){x++;continue;}
+      const left=x;
+      while(x<w&&g[start+x]<235)x++;
+      const len=x-left;
+      if(len<62||len>440)continue;
+      let above=0,below=0;
+      for(let i=left;i<x;i+=2){
+        above+=g[start+i-3*w]>=235;below+=g[start+i+4*w]>=235;
+      }
+      if(above>.39*len&&below>.28*len)tops.push([left,x-1,y]);
+      if(below>.31*len)bottoms.push([left,x-1,y]);
+      if(tops.length>400||bottoms.length>800)return [];
     }
-    self.postMessage(results);
+  }
+  function wall(x,y,H){
+    let best=-1,score=.74*H;
+    for(let i=Math.max(0,x-7);i<=Math.min(w-1,x+7);i++){
+      let n=0;
+      for(let j=y;j<y+H;j++)n+=g[j*w+i]<235;
+      const value=n-.014*H*Math.abs(i-x);
+      if(value>score){best=i;score=value;}
+    }
+    return best;
+  }
+  for(const [l,r,y] of tops)for(const [u,v,b] of bottoms){
+    const H=b-y;
+    if(H<52||H<.53*(r-l)||Math.abs(l-u)>10||Math.abs(r-v)>10)continue;
+    if(H>1.4*(r-l))break;
+    if(boxes.some(([x,t])=>Math.abs(l-x)<10&&Math.abs(t-y)<5))break;
+    const x=wall(Math.round((l+u)/2),y,H),right=wall(Math.round((r+v)/2),y,H);
+    if(x<0||right<0||right-x<58)continue;
+    boxes.push([x,y,right-x,H]);
+    if(boxes.length===48)return boxes;
+    break;
+  }
+  return boxes;
+}
+function flowCorr(a,b){
+  let s=0,t=0,ss=0,tt=0,st=0;
+  for(let i=0;i<a.length;i++){
+    const x=a[i],y=b[i];
+    s+=x;t+=y;ss+=x*x;tt+=y*y;st+=x*y;
+  }
+  const n=a.length,val=(ss-s*s/n)*(tt-t*t/n);
+  return val>1e-12?Math.min(1,(st-s*t/n)/Math.sqrt(val)):0;
+}
+function flowCurve({w,g},[x,y,W,H]){
+  // Integrate only ink connected to the baseline, allowing short gaps
+  // from compression. Detached numbers and gate lines contribute nothing.
+  const a=[];
+  for(let i=x+4;i<x+W-4;i++){
+    let ink=0,gap=0;
+    for(let j=y+H-5;j>=y+4;j--){
+      const value=g[j*w+i];
+      if(value>=165){if(++gap===3)break;}
+      else gap=0;
+      ink+=255-value;
+    }
+    a.push(ink/(170*(H-8)));
+  }
+  if(Math.max(...a)<.28||a.filter(x=>x>.13).length<a.length*.18||
+     a.filter(x=>x<.1).length<a.length*.09||
+     new Set(a.map(x=>Math.round(x*40))).size<10)return;
+  // Several solid bars can share a sharp outline even when the other
+  // bars differ. Look for flat plateaus above the baseline before
+  // resampling, which can turn vertical edges into apparent fine detail.
+  let active=0,flat=0;
+  for(let i=2;i<a.length-2;i++){
+    if(a[i]<.17)continue;
+    active++;
+    const x=a.slice(i-2,i+3);
+    if(Math.max(...x)-Math.min(...x)<.03)flat++;
+  }
+  if(active<10||flat>.45*active)return;
+  // A repeating hatch or regularly spaced bars can have many sharp edges.
+  const change=a.slice(1).map((u,j)=>u-a[j]);
+  for(let lag=4;lag<=change.length/3;lag++){
+    if(flowCorr(change.slice(lag),change.slice(0,-lag))>.90)return;
+  }
+  return a;
+}
+function flowDetail(a,offset){
+  const f=[],v=[],d=[];
+  for(let i=0;i<112;i++){
+    const x=Math.max(0,Math.min(a.length-1,(i+offset)*(a.length-1)/111));
+    const j=x|0;
+    f.push(a[j]+(x-j)*((a[j+1]??a[j])-a[j]));
+  }
+  for(let i=5;i<107;i++){
+    let sum=0;
+    for(let j=i-5;j<=i+5;j++)sum+=f[j];
+    v.push(f[i]-sum/11);
+    d.push(f[i+1]-f[i-1]);
+  }
+  // Rectangular bars, a smooth peak or a few abrupt steps are insufficient.
+  let flips=0;
+  for(let i=1;i<v.length;i++)if(v[i]*v[i-1]<0&&Math.abs(v[i]-v[i-1])>.012)flips++;
+  if(flips<10||v.filter(x=>Math.abs(x)>.012).length<22)return;
+  return {f,d,v};
+}
+function flowDots({w,g},[x,y,W,H]){
+  // Reject axes, gates and characters by component dimensions. Deposit
+  // isolated dot centroids on a normalized lattice with bilinear weights.
+  const ink=new Uint8Array(W*H),queue=new Int32Array(W*H);
+  for(let j=5;j<H-5;j++)for(let i=5;i<W-5;i++)ink[j*W+i]=g[(y+j)*w+x+i]<150;
+  const f=new Float32Array(48*48),d=[],v=[];
+  let dots=0,total=0,used=0;
+  const rows=new Set(),cols=new Set();
+  for(let k=0;k<ink.length;k++){
+    if(!ink[k])continue;
+    let n=1,s=0,t=0;
+    ink[k]=0;queue[0]=k;
+    for(let z=0;z<n;z++){
+      const p=queue[z];s+=p%W;t+=Math.floor(p/W);
+      for(let a=p-W;a<=p+W;a+=W)for(let j=a-1;j<=a+1;j++)if(ink[j]){
+        ink[j]=0;queue[n++]=j;
+      }
+    }
+    total+=n;
+    if(n>Math.max(8,.0004*W*H))continue;
+    dots++;used+=n;
+    const X=1+45*s/n/W,Y=1+45*t/n/H,i=X|0,j=Y|0;
+    cols.add(i);rows.add(j);
+    for(let a=i;a<=i+1;a++)for(let b=j;b<=j+1;b++)
+      f[a+b*48]+=(1-Math.abs(a-X))*(1-Math.abs(b-Y));
+  }
+  if(dots<45||used<.35*total||rows.size<16||cols.size<16||rows.size*cols.size<2*dots)return;
+  for(let i=48;i<f.length-48;i++){
+    d.push(f[i+1]-f[i-1],f[i+48]-f[i-48]);
+    v.push(f[i]-(f[i-1]+f[i+1]+f[i-48]+f[i+48])*.25);
+  }
+  return {f,d,v};
+}
+function flowSearch(images){
+  const pool=[],out=[];
+  images.forEach((im,b)=>{
+    if(!im?.g||im.w<64||im.h<64||out.length>=48)return;
+    for(const boxB of flowFrames(im)){
+      const curve=flowCurve(im,boxB),center=curve&&flowDetail(curve,0);
+      const q=center||flowDots(im,boxB);
+      if(!q)continue;
+      const hist=!!center;
+      let shifts;
+      for(const p of pool){
+        const {a,boxA}=p;
+        if(p.hist!==hist||Math.abs(boxA[2]/boxB[2]-1)>.23||Math.abs(boxA[3]/boxB[3]-1)>.23)continue;
+        if(a===b&&Math.abs(boxA[0]-boxB[0])<boxA[2]&&Math.abs(boxA[1]-boxB[1])<boxA[3])continue;
+        if(hist&&flowCorr(p.q.f,q.f)<.90)continue;
+        shifts??=hist?[q,...[-2,-1.5,-1,-.5,.5,1,1.5,2].map(s=>flowDetail(curve,s)).filter(Boolean)]:[q];
+        let best;
+        for(const z of shifts){
+          const r=flowCorr(p.q.f,z.f);
+          if(r<(hist?.985:.94))continue;
+          const texture=flowCorr(p.q.v,z.v),edge=flowCorr(p.q.d,z.d);
+          if(texture<(hist?.73:.86)||edge<(hist?.66:.86))continue;
+          if(!best||texture>best.texture)best={r,texture,edge};
+        }
+        if(best)out.push({...best,a,b,boxA,boxB,t:0,family:'region',guided:true,flow:true,flowKind:hist?'histogram':'dots'});
+        if(out.length===48)return;
+      }
+      if(pool.length<256)pool.push({a:b,boxA:boxB,q,hist});
+    }
+  });
+  return out.sort((a,b)=>b.r-a.r);
+}
+
+if(typeof self!=='undefined' && typeof document==='undefined'){
+  self.onmessage=({data})=>{
+    if(Array.isArray(data))return self.postMessage(scan(data,n=>self.postMessage({n})));
+    self.postMessage(checkDeepBatch(data,flowSearch));
   };
 }
 </script>
@@ -1443,11 +1647,12 @@ let docs=[],images=[],hits=[],done=new Set(),busy=false,demo=false,saturated=fal
 let cancelled=false,runner,task,failure='',pageSize=10;
 const LIMIT=250, PIXELS=45000000;
 let pixels=0;
-const typeDefaults={strip:89,region:92,whole:97,extra:80};
+const typeDefaults={strip:89,region:92,whole:97,extra:80,flow:94};
 function detailedMatch(m){
   return m.guided&&m.family==='region'&&m.edge>=.8&&m.texture>=.8;
 }
 function matchCut(m,cuts){
+  if(m.flow)return cuts.flow;
   return detailedMatch(m)?cuts.extra:cuts[m.family];
 }
 function setCuts(saved={}){
@@ -1455,7 +1660,7 @@ function setCuts(saved={}){
   $('showSecondary').checked=!!saved.showSecondary;
   for(const [key,value] of Object.entries(typeDefaults)){
     const menu=$(key+'Cut');
-    if(!menu.options.length)for(let i=80;i<=100;i++)menu.add(new Option((i/100).toFixed(2),i));
+    if(!menu.options.length)for(let i=key==='flow'?94:80;i<=100;i++)menu.add(new Option((i/100).toFixed(2),i));
     menu.value=saved[key]??value;
   }
 }
@@ -1969,11 +2174,193 @@ function analyzeMeans(s,lines,page,state){
     }
   }
 }
+// Numbers are compared as written decimal strings, avoiding float collisions
+// for long IDs. Keep percentages separate from proportions.
+function repeatToken(x){
+  if(!/^[-+]?(?:\d*\.)?\d+%?$/.test(x)||x.length>64)return;
+  const [whole,fraction='']=x.replace(/^[-+]|%$/g,'').split('.');
+  const int=whole.replace(/^0+/,'')||'0',frac=fraction.replace(/0+$/,'');
+  return (x[0]==='-'&&(int!=='0'||frac)?'-':'')+int+(frac?'.'+frac:'')+(x.endsWith('%')?'%':'');
+}
+function scanRepetitions(s,rows){
+  const columns=new Map(),same=new Map();
+  const width=rows[0].cells.length;
+  function add(index,key,loc,raw){
+    if(!index.has(key))index.set(key,{raw,lines:[]});
+    index.get(key).lines.push(loc);
+  }
+  let complete=0;
+  for(const {cells,loc} of rows){
+    if(cells.length!==width)continue;
+    const tokens=cells.map(repeatToken);
+    for(const [i,t] of tokens.entries()){
+      if(t==null)continue;
+      const k=i+(t.endsWith('%')?'%':'');
+      if(!columns.has(k))columns.set(k,{i,n:0,values:new Map()});
+      const col=columns.get(k);
+      col.n++;add(col.values,t,loc,cells[i]);
+    }
+    // Compare complete rows only. Require at least two numeric columns
+    // and a non-integer measurement, not a vector of binary responses.
+    if(width<2||cells.some(v=>/^(?:|[-—.]|n\/?a|nan|null|missing)$/i.test(v)))continue;
+    const numeric=tokens.filter(t=>t!=null);
+    if(numeric.length<2||!numeric.some(t=>t.includes('.')))continue;
+    complete++;
+    const key=JSON.stringify(cells.map((v,i)=>tokens[i]??v));
+    add(same,key,loc,cells.map((v,i)=>tokens[i]!=null?'#'+(i+1)+' = '+v:'').filter(Boolean).join(' · '));
+  }
+  function repeat(kind,raw,lines,n){
+    if(s.tablesLimited)return;
+    if(s.tables.length>=2500){s.tablesLimited=true;return;}
+    const count=lines.length;
+    s.tables.push({kind,loc:lines[0],raw:raw.slice(0,280),bad:true,count,n,lines:lines.slice(0,100),
+      formula:count+' / '+n+'  ('+showNum(100*count/n)+'%)'});
+  }
+  for(const {i,n,values} of columns.values()){
+    if(n<20)continue;
+    for(const [t,v] of values){
+      if(v.lines.length*2<n||!t.includes('.'))continue;
+      repeat('repeatedValue','#'+(i+1)+' = '+v.raw,v.lines,n);
+    }
+  }
+  for(const v of same.values())if(v.lines.length>1)repeat('repeatedRow',v.raw,v.lines,complete);
+}
+
+// A complete correlation matrix must have xᵀRx ≥ 0 for every vector x.
+// Factor a slightly shifted midpoint matrix to find one candidate direction.
+// Re-evaluate it against the entrywise upper bound over all rounding choices.
+// The direct bound (not a failed factorization) is the only trigger.
+function correlationWitness(a){
+  const n=a.length;
+  const l=Array.from({length:n},()=>new Float64Array(n));
+  for(let i=0;i<n;i++){
+    for(let j=0;j<=i;j++){
+      let v=i===j?1+1e-8:a[i][j].mid;
+      for(let k=0;k<j;k++)v-=l[i][k]*l[j][k];
+      if(j<i){l[i][j]=v/l[j][j];continue;}
+      if(v>0){l[i][j]=Math.sqrt(v);continue;}
+      const x=Array(i+1).fill(0);
+      x[i]=1;
+      for(let k=i-1;k>=0;k--){
+        for(let h=k+1;h<=i;h++)x[k]-=l[h][k]*x[h];
+        x[k]/=l[k][k];
+      }
+      const norm=Math.hypot(...x);
+      if(!Number.isFinite(norm))return;
+      for(let k=0;k<=i;k++)x[k]=+(x[k]/norm).toPrecision(8);
+      let upper=0;
+      for(let k=0;k<=i;k++){
+        upper+=x[k]*x[k];
+        for(let h=0;h<k;h++){
+          const coefficient=2*x[k]*x[h],entry=a[k][h];
+          upper+=coefficient*(coefficient<0?entry.lo:entry.hi);
+        }
+      }
+      if(upper < -1e-9)return {x,upper};
+      return;
+    }
+  }
+}
+
+function correlationMatrix(s,rows){
+  // An explicit row and column label match plus a unit diagonal distinguishes
+  // these blocks from ordinary observations. No inference from a PDF layout.
+  const head=rows[0],labels=head.cells.slice(1),n=labels.length;
+  if(n<2||n>64||rows.length!==n+1||labels.some(k=>!k||k.length>100)||new Set(labels).size!==n)return false;
+  const body=rows.slice(1);
+  if(body.some(({cells},i)=>cells[0]!==labels[i]||cells.length>n+1||cells.length<2))return false;
+  const explicit=/^(?:correlations?|corr|r|correlation matrix|相关(?:矩阵|系数)?)$/i.test(head.cells[0]);
+  const grid=body.map(({cells})=>Array.from({length:n},(_,j)=>(cells[j+1]||'').replace(/\*+$/,'')));
+  const missing=x=>/^(?:|[—.-]|n\/?a|nan|null|\.{2,3})$/i.test(x);
+  if(grid.some(row=>row.some(x=>!missing(x)&&(!tableNum.test(x)||!Number.isFinite(+x)))))return false;
+  if(!explicit&&grid.filter((row,i)=>+row[i]===1).length<n-1)return false;
+  const a=Array.from({length:n},()=>Array(n).fill(null));
+  const info={n,pairs:0,missing:0,diagMissing:0,triples:0,loc:head.loc,issues:0};
+  s.correlation=info;
+  let invalid=false;
+  function note(kind,indices,raw,formula){
+    if(++info.issues>100)return;
+    record(s,kind,body[indices[0]].loc,indices.map(k=>labels[k]).join(' / ')+'  ·  '+raw,formula,true,body[indices.at(-1)].loc);
+  }
+  for(let i=0;i<n;i++){
+    const d=grid[i][i];
+    if(missing(d))info.diagMissing++;
+    else if(+d!==1)note('corrDiagonal',[i],'r('+labels[i]+', '+labels[i]+') = '+d,'rᵢᵢ = 1');
+    for(let j=0;j<i;j++){
+      let lo=-1,hi=1;
+      const left=grid[i][j],right=grid[j][i],numbers=[left,right].filter(v=>!missing(v));
+      if(!numbers.length){info.missing++;continue;}
+      info.pairs++;
+      const out=numbers.find(v=>Math.abs(+v)>1);
+      if(out!=null){note('corrRange',[i,j],'r = '+out,'−1 ≤ r ≤ 1');invalid=true;continue;}
+      for(const v of numbers){
+        lo=Math.max(lo,+v-rounding(v));
+        hi=Math.min(hi,+v+rounding(v));
+      }
+      if(lo>hi+1e-12){
+        note('corrSymmetry',[i,j],left+' ↔ '+right,
+          '|Δr| = '+showNum(Math.abs(left-right))+' > '+showNum(rounding(left)+rounding(right)));
+        invalid=true;continue;
+      }
+      a[i][j]=a[j][i]={lo,hi,mid:(lo+hi)/2,raw:[...new Set(numbers)].join(' ↔ ')};
+    }
+  }
+  // Test each complete triple without filling gaps. Interval arithmetic
+  // only prompts when the largest possible determinant is still negative.
+  const squareMin=v=>v.lo<=0&&v.hi>=0?0:Math.min(v.lo*v.lo,v.hi*v.hi);
+  let badTriple=false;
+  for(let i=0;i<n;i++)for(let j=0;j<i;j++)for(let k=0;k<j;k++){
+    const u=a[k][j],v=a[k][i],w=a[j][i];
+    if(!u||!v||!w)continue;
+    info.triples++;
+    let product=-Infinity;
+    for(const x of [u.lo,u.hi])for(const y of [v.lo,v.hi])
+      product=Math.max(product,x*y*w.lo,x*y*w.hi);
+    const upper=1+2*product-squareMin(u)-squareMin(v)-squareMin(w);
+    if(upper < -1e-10){
+      badTriple=true;
+      note('corrTriple',[k,j,i],'r₁₂ = '+u.raw+' · r₁₃ = '+v.raw+' · r₂₃ = '+w.raw,
+        '1 + 2r₁₂r₁₃r₂₃ − r₁₂² − r₁₃² − r₂₃² ≤ '+showNum(upper)+' < 0');
+    }
+  }
+  if(n>=3&&!invalid&&!info.missing&&!badTriple){
+    info.full=true;
+    const result=correlationWitness(a);
+    if(result){
+      const {x,upper}=result;
+      note('corrPSD',x.map((_,i)=>i),'x = ('+x.join(', ')+')','xᵀRx ≤ '+showNum(upper)+' < 0');
+      // Keep the entire witness visible even for long labels and matrices.
+      if(!s.tablesLimited)s.tables.at(-1).raw='x = ('+x.join(', ')+')';
+    }
+  }
+  return true;
+}
+function scanDataPatterns(s,lines,format,fields){
+  const delimiter=format==='csv'?',':format==='tsv'?'\t':
+    lines.some(l=>l.includes('\t'))?'\t':lines.some(l=>l.includes(','))?',':null;
+  const rows=[];
+  let size=0;
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    if(!line.trim())continue;
+    const cells=delimiter?fields(line,delimiter).map(x=>x.trim()):line.trim().split(/\s+/);
+    if(!cells.length)return;
+    if(!delimiter&&cells.length>1&&!cells.every(v=>repeatToken(v)!=null))return;
+    if((size+=cells.length)>100000){s.patternLimit=true;return;}
+    rows.push({cells,loc:i+1});
+  }
+  if(!rows.length)return;
+  if(correlationMatrix(s,rows))return true;
+  if(rows.length===1&&rows[0].cells.length>=20&&rows[0].cells.every(v=>repeatToken(v)!=null)){
+    scanRepetitions(s,rows[0].cells.map(x=>({cells:[x],loc:rows[0].loc})));
+  }else scanRepetitions(s,rows);
+}
 function scanTables(s,text,page,format,fields){
   if(s.tablesLimited)return;
   if(!tableState.has(s))tableState.set(s,{labels:new Map(),means:new Map()});
   const state=tableState.get(s);
   const lines=text.split('\n');
+  if(!page&&scanDataPatterns(s,lines,format,fields))return;
   if(format==='csv'||format==='tsv'){
     sheet(s,lines,format==='csv'?',':'\t',fields);
     return;
@@ -2063,6 +2450,23 @@ function pdfText(items,fonts){
 // Scientific notation keeps the printed mantissa for rounding. Accept a PDF superscript
 // flattened to 10-6, but never consume just the "10" of an unsupported exponent.
 const testRE=/(?<![\w.])(?:(F|t|r|[χΧx]\s*(?:²|\^?2)|chi[- ]?(?:square[d]?|2))\s*[(\[]\s*([\dlI]+(?:\.\d+)?)\s*(?:[,;，]\s*([\dlI]+(?:\.\d+)?))?\s*(?:[,;，]\s*N\s*=\s*\d+)?\s*[)\]]|(z))\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;，；]?\s*p\s*(<=|>=|[=<>≤≥])\s*(10\s*\^?\s*-\s*\d+|(?:\d*\.\d+|\d+)(?:\s*(?:e|[×x*]\s*10\s*\^?)\s*[+-]?\s*\d+)?)(?![\w%]|\.\d|\s*(?:[×x*]\s*10|\^|[⁻⁺]))/gi;
+// Accept a sample size only when it is attached directly to the reported
+// correlation and p. Never borrow a study-wide N from another sentence.
+const sampleCorrelationRE=/(?<![\w.])(?:n\s*=\s*(\d+)\s*[,;]\s*)?r\s*=\s*([+-]?\s*(?:\d*\.\d+|\d+))\s*[,;]\s*(?:n\s*=\s*(\d+)\s*[,;]\s*)?p\s*(<=|>=|[=<>≤≥])\s*(10\s*\^?\s*-\s*\d+|(?:\d*\.\d+|\d+)(?:\s*(?:e|[×x*]\s*10\s*\^?)\s*[+-]?\s*\d+)?)(?![\w%]|\.\d|\s*(?:[×x*]\s*10|\^|[⁻⁺]))(?:\s*,\s*n\s*=\s*(\d+)(?!\w|\.\d))?/gi;
+function* reportedTests(text){
+  const ordinary=text.matchAll(testRE);
+  let next=ordinary.next().value;
+  for(const match of text.matchAll(sampleCorrelationRE)){
+    const [raw,first,r,middle,op,p,last]=match;
+    const sizes=[first,middle,last].filter(Boolean);
+    if(sizes.length!==1||+sizes[0]<3||+sizes[0]>1e6)continue;
+    while(next&&next.index<match.index){yield next;next=ordinary.next().value;}
+    const n=+sizes[0];
+    yield Object.assign([raw,'r',String(n-2),undefined,undefined,r,op,p],{n,index:match.index,input:text});
+  }
+  if(next)yield next;
+  yield* ordinary;
+}
 function pNumber(token){
   const v=token.replace(/\s/g,'').replace(/^10\^?-(\d+)$/,'1e-$1').replace(/[×x*]10\^?/i,'e');
   const [mantissa,exponent]=v.toLowerCase().split('e');
@@ -2111,6 +2515,7 @@ function methodAt(s,m,page,prefix=''){
   const local=(left+' '+right).replace(/\s+/g,' ');
   let special;
   if(/^r$/i.test(m[1])&&rankCorrelation(left,after))special='rank';
+  else if(m.n&&/\b(?:partial|adjusted|weighted|clustered|repeated[- ]measures?|robust)\b|偏相关|加权|重复测量/i.test(local))special='sampleMethod';
   else if(/\bTOST\b|equivalence (?:test|bound|limit)|two one[- ]sided|等效性检验/i.test(local))special='tost';
   else if(/\b(?:adjusted|corrected|permutation|bonferroni|holm|fdr)\b|校正|置换/i.test(local))special='adjusted';
   // A series of post-hoc comparisons may label only the first pairs.
@@ -2152,6 +2557,8 @@ function checkTest(m,method){
   const row={raw:m[0],kind,status:'unknown'};
   if(/[lI]/.test((df1||'')+(df2||'')))row.repaired=[a,...(df2?[b]:[])];
   if(method.special==='rank')return {...row,review:'rank'};
+  if(method.special==='sampleMethod')return {...row,review:'sampleMethod'};
+  if(m.n)row.sample=m.n;
   if(!Number.isFinite(reported)||!Number.isFinite(half)||half===0)return row;
   if((!z&&(!(a>0)||a>1e6))||(kind==='F'?!(b>0)||b>1e6:!!df2)||
      reported>1||Math.abs(x)>1e8||(kind==='r'&&Math.abs(x)>1)||
@@ -2269,7 +2676,7 @@ function scanText(s,input,page=0,format='text'){
     return line;
   }
   const chunks=[];let offset=0;
-  for(const m of text.matchAll(testRE)){
+  for(const m of reportedTests(text)){
     if(s.rows.length>=2000){s.limited=true;break;}
     s.rows.push({...checkTest(m,methodAt(s,m,page)),loc:location(m.index)});
     chunks.push(text.slice(offset,m.index),m[0].replace(/[^\n]/g,' '));offset=m.index+m[0].length;
@@ -2348,7 +2755,8 @@ function statsWords(){
     modeLabel:tr('Statistics only · skip images','只查统计，跳过图片'),
     pasteTitle:tr('Paste numbers or reported tests','粘贴数据或统计结果'),
     runText:tr('Check pasted text','检查粘贴内容'),tryStats:tr('Try 100 numbers ending in .72','试用 100 个 .72 尾数'),
-    pasteNote:tr('Use a decimal point. For a spreadsheet choose tab-separated columns. Each run replaces all results.','用小数点表示小数。从电子表格复制多列时请选择制表符分列。每次检查会替换当前结果。'),
+    tryMatrix:tr('Try a correlation matrix','试用相关矩阵'),
+    pasteNote:tr('Use a decimal point. Choose tab-separated columns for a spreadsheet. Paste one correlation matrix at a time with matching row and column labels. Each run replaces all results.','请用小数点。从电子表格复制时选制表符分列。检查相关矩阵时每次粘贴一张表，保留同序的行名和列名。每次检查会替换当前结果。'),
     statsTitle:tr('Statistics','统计复核'),widthLabel:tr('Last digits','末尾位数'),nLabel:tr('Min. group size','最少样本数'),
     distinctLabel:tr('Min. distinct values','最少不同数值'),shareLabel:tr('Flag at','提示占比 ≥'),statsReset:tr('Reset settings','恢复默认值'),
     statNote:tr('Grouped by file, precision, % and CSV/TSV column. Repeated constants stay visible below the distinct-value cutoff. PDF text can mix unrelated numbers. Check one column at a time. Rounding or fixed increments can produce clusters. Reports include the extracted numbers and matched text.',
@@ -2360,7 +2768,7 @@ function statsWords(){
   $('paste').placeholder='1.72\n2.72\n3.72\nF(2, 57) = 3.00, p = .003\nn = 20, M = 3.47\nn = 30, 43.8%';
   [...$('format').options].forEach((o,i)=>o.textContent=[tr('Plain text','普通文本'),tr('Tab-separated','制表符分列'),tr('Comma-separated','逗号分列')][i]);
   $('pasteBox').hidden=!!report;
-  for(const id of ['runText','tryStats','statsOnly'])$(id).disabled=busy;
+  for(const id of ['runText','tryStats','tryMatrix','statsOnly'])$(id).disabled=busy;
   $('statsPanel').hidden=busy;
   if(!busy)renderStats();
 }
@@ -2371,7 +2779,9 @@ function addText(name,text,format='text'){
   const d=makeDoc(name);d.only=true;d.stats=newStats();
   scanText(d.stats,text,0,format);
 }
+const matrixSample='Correlation,A,B,C\nA,1,.90,.90\nB,.90,1,-.90\nC,.90,-.90,1';
 function statsDemo(){
+  addText('Sample-correlations.csv',matrixSample,'csv');
   addText('Sample-complex.txt','Table 1\nAge\nMean (SD) 42 (8) 35 (6)\nMedian [Min, Max] 41 [24, 60] 17 [20, 55]\nTable 2\nGroup A Mean ± SD Group B Mean ± SD\nScore 18\n±2\n21\n±3');
   addText('Sample-72.txt',tailSample());
   addText('Sample-summary.csv','Variable,Mean,SD,Min,Q1,Median,Q3,Max\nA,8,1.3,5,7,8,9,11\nB,6,2,3,4,1,8,10\nC,12,-1,0,3,5,7,10','csv');
@@ -2382,11 +2792,12 @@ function checkPaste(sample){
   if(report||busy)return;
   if(!$('paste').value.trim()){$('paste').focus();return;}
   reset();demo=sample;
-  addText(sample?'Sample-72.txt':tr('Pasted text','粘贴内容'),$('paste').value,$('format').value);
+  addText(sample?($('format').value==='csv'?'Sample-correlations.csv':'Sample-72.txt'):tr('Pasted text','粘贴内容'),$('paste').value,$('format').value);
   words();draw();
 }
 $('runText').onclick=()=>checkPaste(false);
 $('tryStats').onclick=()=>{$('paste').value=tailSample();$('format').value='text';checkPaste(true);};
+$('tryMatrix').onclick=()=>{$('paste').value=matrixSample;$('format').value='csv';checkPaste(true);};
 const fmt=x=>String(+x.toPrecision(6));
 const where=(doc,loc)=>(doc.pdf?tr('Page ','页 '):tr('Line ','行 '))+loc;
 function node(tag,parent,label='',cls=''){
@@ -2438,10 +2849,30 @@ function drawGroup(parent,doc,g){
 function drawTables(parent,doc,s,alertsOnly=false){
   const labels={ratio:tr('Count / N','人数与分母'),header:tr('Column N','列分母'),bound:tr('Check group size','核实跨表分母'),
     change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序'),
-    descriptive:tr('Descriptive statistics','描述性统计')};
+    descriptive:tr('Descriptive statistics','描述性统计'),
+    repeatedValue:tr('Repeated value','完全重复的数值'),repeatedRow:tr('Repeated row','完整行重复'),
+    corrRange:tr('Correlation outside its range','相关系数超出范围'),
+    corrDiagonal:tr('Check the diagonal','请核实对角线'),
+    corrSymmetry:tr('Mirrored coefficients disagree after rounding','对称位置的差异超过舍入范围'),
+    corrTriple:tr('Three correlations cannot hold in one sample','三项相关系数无法在同一样本中同时成立'),
+    corrPSD:tr('Negative quadratic form after allowing for rounding','考虑舍入后，矩阵二次型仍为负')};
   const bad=s.tables.filter(x=>x.bad),ok=s.tables.filter(x=>!x.bad);
-  if(!s.tables.length)return;
-  node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+' / '+s.tables.length+tr(' to review',' 条待核对'));
+  if(!s.tables.length&&!s.correlation&&!s.patternLimit)return;
+  node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+tr(' to review',' 条待核对'));
+  if(s.patternLimit)node('p',parent,tr('More than 100,000 cells. Matrix and repetition checks skipped.','超过 10 万个单元格，跳过相关矩阵和重复数据检查。'),'issue');
+  if(s.correlation){
+    const c=s.correlation;
+    node('p',parent,tr('Correlation matrix','相关矩阵')+' · '+c.n+' × '+c.n+' · '+
+      c.pairs+tr(' pairs read',' 对系数已读取')+' · '+c.triples+tr(' complete triples tested',' 组三变量检验')+' · '+
+      c.missing+tr(' missing pairs',' 对缺失')+' · '+c.diagMissing+tr(' missing diagonals',' 个对角值缺失'),'meta');
+    node('p',parent,tr('Assumes the same observations and method throughout, with each value rounded by up to half its last printed unit. Pairwise deletion, different groups or a diagonal of reliability estimates can explain alerts. Missing pairs are skipped. Passing these checks does not validate the matrix.',
+      '假设所有系数采用同一批观测和同一种方法，每个数允许末位半个单位的舍入误差。成对删除缺失值、分组不同或对角线填写信度系数都可能解释提示。缺失的变量对跳过检查。未提示不能证明矩阵正确。'),'meta');
+    if(c.issues>100)node('p',parent,tr('Showing the first 100 of ','仅列出前 100 条，共 ')+c.issues+tr(' matrix alerts.',' 条矩阵提示。'),'issue');
+  }
+  if(bad.some(x=>x.kind==='repeatedRow'||x.kind==='repeatedValue')){
+    node('p',parent,tr('Value checks require at least 20 numbers and at least 50% with the same non-integer value. Rows must match in every cell, with at least two numbers including a non-integer. Repeated settings, rounding and legitimate replicates can explain these matches. This cannot identify a random number generator.',
+      '同列至少 20 个数，完全相同的非整数占一半以上（含一半）才提示。重复行要求每个单元格都相同，且至少有两个数，其中有非整数。固定设置、舍入和重复测量都可能解释这些现象。无法据此识别随机数生成器。'),'meta');
+  }
   const summaries=s.tables.filter(x=>x.kind==='descriptive');
   const layouts={packed:tr('Mean and SD in one cell','均值和标准差同格'),wrapped:tr('Split cells','跨行单元格'),
     bounds:tr('Reported range','含取值范围'),vertical:tr('Statistics in rows','统计量纵排'),
@@ -2454,7 +2885,7 @@ function drawTables(parent,doc,s,alertsOnly=false){
       tr(' variable groups. ',' 个变量分组。')+tr('Check the order of the displayed percentiles, mean against the range and SD ≥ 0 where available. # indicates group order. Confirm units, rounding and headers.',
       '按可用列检查分位数顺序、均值是否在范围内以及标准差是否非负。# 表示从左到右的组号。请核实单位、舍入与表头。'));
   }
-  node('p',parent,tr('Verify the column, denominator, missing data and matched groups. A group size from an earlier header is an assumed upper bound. Mean comparisons assume the same people. Only recognized layouts are checked.',
+  if(s.tables.some(x=>!x.kind.startsWith('corr')&&!x.kind.startsWith('repeated')))node('p',parent,tr('Verify the column, denominator, missing data and matched groups. A group size from an earlier header is an assumed upper bound. Mean comparisons assume the same people. Only recognized layouts are checked.',
     '请核对列顺序、有效分母和缺失值。跨表分母只作人数上限，均值比较假定样本相同。仅检查识别到的表格关系。'));
   function item(target,x){
     const row=node('div',target,'','checkRow tableCheck'+(x.bad?' mismatch':''));
@@ -2470,6 +2901,12 @@ function drawTables(parent,doc,s,alertsOnly=false){
       node('div',row,why,'issue');
     }
     node('div',row,x.formula,'excerpt');
+    if(x.lines){
+      node('div',row,(x.kind==='repeatedRow'?tr('Denominator includes eligible complete rows.','分母为符合条件的完整行数。'):tr('Denominator includes numbers in this column and unit.','分母为本列同单位的数值个数。'))+
+        ' '+tr('Lines','行号')+' '+[...new Set(x.lines)].join(', ')+(x.count>x.lines.length?tr(' (first 100 matches)','（前 100 次）'):''),'meta');
+    }
+    if(x.kind==='corrTriple')node('div',row,tr('Variables 1, 2 and 3 follow the label order above. A correlation matrix requires a nonnegative determinant.','变量 1、2、3 按上方名称依次编号。相关矩阵的行列式应当非负。'),'meta');
+    if(x.kind==='corrPSD')node('div',row,tr('The vector follows column order, with omitted trailing entries set to zero. Every such quadratic form must be nonnegative.','向量按列顺序排列，省略的尾项均为零。相关矩阵对任意向量的二次型应当非负。'),'meta');
   }
   const outside=x=>x.values&&(+x.values.median<+x.values.min||+x.values.median>+x.values.max);
   bad.sort((a,b)=>Number(!!outside(b))-Number(!!outside(a)));
@@ -2495,6 +2932,8 @@ function showTest(parent,doc,row,alpha){
   if(row.repaired)node('div',div,tr('Interpreted df as ','自由度按以下数字复算 ')+row.repaired.join(', '),'meta');
   if(row.endPage)node('div',div,tr('Joined across pages. Verify against the PDF.','跨页拼接，请对照原文。'),'meta');
   if(row.review==='rank')node('div',div,tr('Check the reported rank correlation method. No Pearson p-value was calculated.','请核对原文中的秩相关检验方法。此处未用 Pearson 公式复算 p 值。'),'meta');
+  if(row.review==='sampleMethod')node('div',div,tr('The method may require a different sample size or test. No p-value was inferred from n.','检验方法或有效样本量可能不同。此处未用 n 推算 p 值。'),'meta');
+  if(row.sample)node('div',div,tr('Assumes an ordinary Pearson test with independent pairs. Confirm the effective sample size.','假设采用普通 Pearson 检验且各对观测相互独立，请核实有效样本量。')+' n = '+row.sample+' · df = n − 2 = '+(row.sample-2),'meta');
   if(row.expected!=null){
     const prob=x=>x===0?'< 1e-300':fmt(x);
     const reasons={
@@ -2600,10 +3039,11 @@ function renderStats(restart=false){
     badge(flagged,' clusters',' 组尾数集中','hot');
     badge(rows.length-count-review,' compatible',' 条相容','good');
     const nDesc=s.tables.filter(x=>x.kind==='descriptive').length;
-    if(nDesc)badge(nDesc,' descriptive groups',' 组描述统计','meta');
+    if(s.correlation)badge(s.correlation.n,' matrix variables',' 个矩阵变量','meta');
+    else if(nDesc)badge(nDesc,' descriptive groups',' 组描述统计','meta');
     else if(all)node('span',heading,tr('No descriptive groups read','未读取到描述统计组'),'badge meta');
     if(!rows.length)node('span',heading,tr('No inline tests read','未读取到行内统计式'),'badge pending');
-    if(s.limited||s.missed||doc.errors||s.tablesLimited)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
+    if(s.limited||s.missed||doc.errors||s.tablesLimited||s.patternLimit)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
     function fill(){
       if(!div.open||div.childElementCount>1)return;
       if(s.limited||s.missed||doc.errors)node('p',div,tr('Partial or missing text. See coverage below.','文字缺失或结果不完整，请查看下方检查范围。'),'issue');
@@ -2745,43 +3185,55 @@ function keepSequence(m){
   // surround warrants a manual check of groups and acquisition times.
   return m.ai==='sequence'&&m.votes>=2&&m.context>=.90&&m.r>=.92;
 }
+function usesModel(mode=visionMode){return mode==='fast'||mode==='deep';}
+function usesSweep(mode=visionMode){return mode==='localDeep'||mode==='deep';}
+function inVisionMode(m){
+  if(!m.guided)return true;
+  return visionMode==='deep'||visionMode==='localDeep'&&(m.sweep||m.flow);
+}
 function deprioritized(m){
-  return visionMode!=='local'&&m.ai&&!['unexpected','uncertain'].includes(m.ai)&&!keepSequence(m)&&!(visionMode==='deep'&&m.confirmed);
+  return usesModel()&&m.ai&&!['unexpected','uncertain'].includes(m.ai)&&!keepSequence(m)&&!(visionMode==='deep'&&m.confirmed);
 }
 function priority(m){
   if(m.reason||deprioritized(m))return 2;
-  return m.guided||visionMode==='deep'&&m.confirmed||m.ai==='unexpected'?0:1;
+  return m.guided||visionMode==='deep'&&m.confirmed||usesModel()&&m.ai==='unexpected'?0:1;
 }
 function jobsFor(mode){
   if(mode==='local'||report)return [];
   const jobs=[];
-  for(const kind of mode==='deep'?['fast','deep']:['fast']){
+  for(const kind of mode==='deep'?['fast','deep']:[mode]){
     docs.forEach((doc,d)=>{
       const groups=kind==='fast'?fastGroups(hits,images,d):figureGroups(images,d);
       groups.forEach((ids,j)=>{
         const key=kind+'-'+d+'-'+j;
-        if(!aiSummary[key])jobs.push({kind,d,ids,key});
+        if(!aiSummary[key])jobs.push({kind,d,ids,key,sweepKey:'localDeep-'+d+'-'+j});
       });
     });
   }
   return jobs;
 }
 function visionWords(){
-  const local=visionMode==='local',deep=visionMode==='deep';
+  const local=!usesModel(),deep=visionMode==='deep',standalone=visionMode==='localDeep';
   $('visionTitle').textContent=tr('Figure review','图片复核');
   $('localMode').textContent=tr('Local','本地模式');
+  $('localDeepMode').textContent=tr('Local deep','本地深度');
   $('fastMode').textContent=tr('AI quick','AI 快速');
   $('deepMode').textContent=tr('AI deep','AI 深度');
   for(const b of $('modes').children){
-    b.disabled=busy;
+    const available=!report||b.dataset.mode==='local'||b.dataset.mode===visionMode||
+      Object.values(aiSummary).some(item=>item.kind===b.dataset.mode);
+    b.disabled=busy||!available;
     b.setAttribute('aria-pressed',String(visionMode===b.dataset.mode));
   }
   $('vision').hidden=!!report&&!images.length;
-  $('visionHint').textContent=local?tr('Runs in this browser. Files are not sent to a model.','本地运行，不向模型发送数据。'):
-    deep?tr('After quick review, check suggested areas and independently compare panels and strips within each batch of up to 12 figures.','先快速复核，再核对建议位置。每批最多 12 张组图，另在本地独立比对分图和条带。'):
+  $('visionHint').textContent=standalone?tr('Automatic, on this device. Also checks panels, strips and flow plots in groups of up to 12 images per file. No key or upload.','自动在本机复查分图、条带和流式图。每份文件按最多 12 张图片分组，无需密钥，不上传。'):
+    local?tr('Runs in this browser. Files are not sent to a model.','本地运行，不向模型发送数据。'):
+    deep?tr('Combines the local deep search with Gemini crop review and full-figure suggestions. Completed local searches are reused.','结合本地深度搜索、Gemini 裁剪图复核和整图建议。已完成的本地检查会直接复用。'):
     tr('Gemini ranks local candidates. Possible explanations stay available under lower-priority matches.','用 Gemini 复核本地候选。有合理解释的匹配会折叠，可随时展开。');
   const jobs=jobsFor(visionMode);
   $('sendPanel').hidden=local||!!report||!jobs.length||busy;
+  $('resumeLocal').hidden=!standalone||!jobs.length||busy||!!report||!!failure;
+  $('resumeLocal').textContent=tr('Continue local search','继续本地搜索');
   $('apiKey').placeholder=tr('Your Gemini API key','粘贴自己的 Gemini API 密钥');
   $('getKey').textContent=tr('Get a key','获取密钥');
   $('privacy').textContent=tr('Clicking Send shares '+(deep?'candidate crops and full extracted images':'candidate crops')+' and available caption fragments with Google Gemini 3.5 Flash-Lite, grouped by file. Check your quota and billing. Do not submit sensitive material. Your key is cleared on submission.','点击发送后，按文件向 Google Gemini 3.5 Flash-Lite 发送'+(deep?'候选裁剪、完整提取图':'候选裁剪')+'和可读取的图注片段。请核对额度与计费，不要发送保密资料。提交后清空密钥框。');
@@ -2790,9 +3242,18 @@ function visionWords(){
   const total=(items,k)=>items.reduce((a,x)=>a+(x[k]||0),0);
   const n=total(fast,'n'),num=total(extra,'n'),added=total(extra,'added');
   const status=[];
-  if(!local){
+  const sweeps=all.filter(x=>x.kind==='localDeep');
+  if(usesSweep()&&sweeps.length){
+    const count=total(sweeps,'n'),added=total(sweeps,'added');
+    status.push(tr('Local deep search · '+count+' images · '+added+' added before cutoffs','本地深度已查 '+count+' 张图 · 阈值筛选前新增 '+added+' 条'));
+  }
+  if(standalone){
+    if(!report&&aiIssue)status.push(aiIssue==='stop'?aiMessage('stop'):tr('Local search interrupted. Resume to retry.','本地搜索中断，可点击继续重试。'));
+    else if(report)status.push(sweeps.length?tr('Saved results only.','仅显示已保存的结果。'):tr('No saved local deep search. Showing local scan only.','未保存本地深度结果，仅显示普通本地初筛。'));
+    else if(!busy&&images.length&&!jobs.length&&!sweeps.length)status.push(tr('No images with a side of 160 px or longer.','未找到长边至少 160 像素的图片。'));
+  }else if(!local){
     if(n)status.push(tr('Reviewed '+n+' candidates','已复核 '+n+' 对候选'));
-    if(deep&&extra.length)status.push(tr(num+' proposals · '+added+' new verified matches before cutoffs',num+' 个建议位置 · 阈值筛选前新增 '+added+' 对已验证匹配'));
+    if(deep&&extra.length)status.push(tr(num+' model suggestions · '+added+' added before cutoffs',num+' 个模型建议位置 · 阈值筛选前新增 '+added+' 条'));
     if(report)status.push(tr('Saved results only. No requests can be made.','仅查看已保存的结果，不联网。'));
     else if(!images.length)status.push(tr('Import files first. Sending requires a separate click.','先导入文件，再单独点击发送。'));
     else if(!jobs.length&&!n&&(!deep||!extra.length))status.push(tr('No eligible within-file images or pairs.','没有可发送的文件内图片或匹配。'));
@@ -2816,11 +3277,12 @@ async function visionRequest(body,key,signal){
   const text=value.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
   try{return JSON.parse(text);}catch{throw Error('shape');}
 }
-async function verifyProposals(regions,signal,batch=[]){
+async function verifyProposals(regions,signal,batch=[],options={}){
   const ids=new Set([...batch,...regions.flatMap(r=>[r.a,r.b])]);
   if(!ids.size)return [];
   const rasters=[];
   for(const i of ids){
+    signal.throwIfAborted();
     const {url,w,h}=images[i],src=new Image();src.src=url;await src.decode();
     const ctx=canvas(w,h).getContext('2d');ctx.drawImage(src,0,0);
     const small=canvas(Math.ceil(w/2),Math.ceil(h/2)),thumb=small.getContext('2d');
@@ -2837,7 +3299,7 @@ async function verifyProposals(regions,signal,batch=[]){
     return await new Promise((resolve,reject)=>{
       abort=()=>reject(Error('stop'));signal.addEventListener('abort',abort,{once:true});
       worker.onerror=()=>reject(Error('worker'));worker.onmessage=e=>resolve(e.data);
-      worker.postMessage({regions,images:rasters,prior},rasters.filter(Boolean).map(x=>x.g.buffer));
+      worker.postMessage({regions,images:rasters,prior,...options},rasters.filter(Boolean).flatMap(x=>[x.g.buffer,x.color.buffer]));
     });
   }finally{signal.removeEventListener('abort',abort);worker.terminate();URL.revokeObjectURL(url);}
 }
@@ -2848,8 +3310,41 @@ function delayAI(ms,signal){
     signal.addEventListener('abort',abort,{once:true});
   });
 }
+// Keep local results separate so switching modes never applies cloud
+// judgements to an offline queue or sends independent hits back to the model.
+function saveProposals(verified,ids,sweepKey){
+  let local=0,model=0;
+  for(const {m,prior} of verified){
+    if(prior>=0){
+      if(!m.reason&&!m.sweep&&!m.flow)hits[prior].confirmed=true;
+    }else{
+      hits.push(m);
+      if(m.sweep||m.flow)local++;else model++;
+    }
+  }
+  aiSummary[sweepKey]??={kind:'localDeep',n:ids.length,added:local};
+  return model;
+}
+async function runLocalDeep(){
+  if(report||busy||failure||visionMode!=='localDeep')return;
+  const jobs=jobsFor('localDeep');
+  if(!jobs.length)return;
+  aiBusy=busy=true;aiIssue='';aiAbort=new AbortController();
+  const signal=aiAbort.signal;
+  words();$('progress').max=jobs.length;$('progress').value=0;$('progress').hidden=false;
+  try{
+    for(const [index,{d,ids,sweepKey}] of jobs.entries()){
+      $('status').textContent=tr('Local deep','本地深度')+' · '+(index+1)+' / '+jobs.length+' · '+docs[d].name;
+      const verified=await verifyProposals([],signal,ids,{localDeep:true});
+      signal.throwIfAborted();
+      saveProposals(verified,ids,sweepKey);
+      $('progress').value=index+1;
+    }
+  }catch{aiIssue=signal.aborted?'stop':'localError';}
+  finally{aiAbort=null;aiBusy=busy=false;$('progress').hidden=true;words();draw();}
+}
 async function runVision(){
-  if(report||busy||visionMode==='local')return;
+  if(report||busy||!usesModel())return;
   let key=$('apiKey').value.trim();$('apiKey').value='';
   if(!key){aiIssue='key';visionWords();$('apiKey').focus();return;}
   const jobs=jobsFor(visionMode);
@@ -2858,7 +3353,7 @@ async function runVision(){
   words();$('progress').max=jobs.length;$('progress').value=0;$('progress').hidden=false;
   let last=0;
   try{
-    for(const [index,{kind,d,ids,key:job}] of jobs.entries()){
+    for(const [index,{kind,d,ids,key:job,sweepKey}] of jobs.entries()){
       $('status').textContent=(kind==='deep'?tr('AI deep','AI 深度'):tr('AI quick','AI 快速'))+' · '+(index+1)+' / '+jobs.length+' · '+docs[d].name;
       const body=kind==='fast'?await prepareFast(ids,hits,images):deepRequest(ids.map(i=>images[i]));
       signal.throwIfAborted();
@@ -2880,13 +3375,10 @@ async function runVision(){
         aiSummary[job]={kind,n:ids.length};
       }else{
         const boxes=proposals(ids,data);
-        const verified=await verifyProposals(boxes,signal,ids);
+        const skipSweep=!!aiSummary[sweepKey];
+        const verified=await verifyProposals(boxes,signal,skipSweep?[]:ids,{skipSweep});
         signal.throwIfAborted();
-        let added=0;
-        for(const {m,prior} of verified){
-          if(prior>=0){if(!m.reason)hits[prior].confirmed=true;}
-          else{hits.push(m);added++;}
-        }
+        const added=saveProposals(verified,ids,sweepKey);
         aiSummary[job]={kind,n:boxes.length,added,verified:verified.length,skips:data.length-boxes.length};
       }
       $('progress').value=index+1;
@@ -2898,7 +3390,9 @@ for(const b of $('modes').children)b.onclick=()=>{
   if(busy||visionMode===b.dataset.mode)return;
   visionMode=b.dataset.mode;aiIssue='';$('apiKey').value='';
   $('byType').checked=visionMode!=='local';pageSize=10;words();draw();
+  if(visionMode==='localDeep')runLocalDeep();
 };
+$('resumeLocal').onclick=runLocalDeep;
 $('sendAI').onclick=runVision;
 
 function words(){
@@ -2908,16 +3402,17 @@ function words(){
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
     title:tr('Check figures and statistics','引用之前，核对图片与数字'),
-    sub:tr('Compare figures, recalculate p-values and inspect repeated decimal endings. Start locally and choose whether to request an AI review.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。先在本地检查，再按需开启 AI 复核。'),
+    sub:tr('Compare figures, check p-values and inspect repeated data or inconsistent correlation matrices. Both local modes work offline.','比较论文图片，复算 p 值，检查重复数据、尾数集中和相关矩阵矛盾。两种本地模式都可离线使用。'),
     hint:tr('Drop PDFs, images or data files here','拖入 PDF、图片或数据文件'),
     choose:tr('Choose files','选择文件'),folder:tr('Open folder','导入文件夹'),demo:tr('Try a demo','试用示例'),
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset','恢复默认'),
     byTypeLabel:tr('Set by type','按类型设置'),stripName:typeName('strip'),regionName:typeName('region'),wholeName:typeName('whole'),
+    flowName:tr('Flow profile','流式图轮廓'),
     extraName:tr('Deep · corroborated panels','深度 · 细节吻合的分图'),
-    extraHint:tr('For new panel matches with both edge and residual correlation ≥ 0.80, the deep cutoff replaces the panel cutoff. Turn off “Set by type” for one global cutoff.','深度搜索新增的分图中，边缘和去除行列趋势后的相关系数都达到 0.80 时，使用单独的深度阈值。关闭「按类型设置」可统一控制。'),
+    extraHint:tr('For new non-flow panel matches with both edge and residual correlation ≥ 0.80, the deep cutoff replaces the panel cutoff. Turn off “Set by type” for one global cutoff.','深度搜索新增的非流式分图中，边缘和去除行列趋势后的相关系数都达到 0.80 时，使用单独的深度阈值。关闭「按类型设置」可统一控制。'),
     stop:tr('Stop','停止'),clear:tr('Clear','清空'),save:tr('Export report','导出报告'),
     how:tr('How to interpret these results','如何理解检查结果'),
-    explain:tr('Start at 0.92 or use adjustable type presets (strips 0.89, panels and local 0.92, whole 0.97). These are exploratory. Show lower-priority matches to check possible overlays, annotations or weak surrounding texture. Matching uses grayscale correlation. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','统一阈值默认 0.92，按类型可分别调整条带 0.89、分图与局部 0.92、整图 0.97。这些是试用起点。可展开低优先级结果，核实合并图、图表标注和周边纹理。分数为灰度相关系数。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。')
+    explain:tr('Start at 0.92 or use adjustable type presets (strips 0.89, panels and local 0.92, whole 0.97). These are exploratory. Show lower-priority matches to check possible overlays, annotations or weak surrounding texture. Image matches use grayscale correlation. For flow plots, r compares histogram profiles or dot density. Check legends, group labels and shared controls. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','统一阈值默认 0.92，按类型可分别调整条带 0.89、分图与局部 0.92、整图 0.97。这些是试用起点。可展开低优先级结果，核实合并图、图表标注和周边纹理。普通图片的分数为灰度相关系数。流式图的 r 比较直方图轮廓或点云密度。请对照图例、分组及共用对照。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
   document.title='BeforeYouCite · '+(report?tr('Review report','复核报告'):labels.title);
@@ -3228,6 +3723,7 @@ async function start(files,isDemo=false){
     if(cancelled){reset();failure='stopped';}
     busy=false;$('progress').hidden=true;words();draw();
   }
+  if(visionMode==='localDeep')await runLocalDeep();
 }
 function coverage(d){
   const parts=d.only?[]:[d.count+tr(' images',' 张图片')];
@@ -3265,12 +3761,13 @@ function card(m,id){
   el.innerHTML='<div class="bar"><span>'+scope+' · '+size+' · '+transform+rotation+'</span><span class="score">r = '+m.r.toFixed(4)+'</span></div><div class="pair"></div><div class="inspect"><canvas width="200" height="200"></canvas><div>'+picker+tr('Compare aligned areas','对齐区域叠加比较')+'<br>A <input type="range" aria-label="A / B" value="50"> B<div class="meta">'+tr('Check group labels, shared controls and figure credits.','对照原文核实组别、共用对照与图片来源。')+'</div></div><button></button></div>';
   let first,second,boxA,boxB;
   const slider=el.querySelector('input'), ctx=el.querySelector('canvas').getContext('2d');
-  if(visionMode!=='local'&&(m.guided||m.ai||visionMode==='deep'&&m.confirmed)){
+  if(m.guided||usesModel()&&m.ai||visionMode==='deep'&&m.confirmed){
     const tag=document.createElement('div');tag.className='aiNote';
-    tag.textContent=[m.sweep?tr('Independent local search in deep mode','深度模式 · 本地独立搜索'):m.expanded?tr('Local panel search within the suggested figures','建议组图内本地逐分图匹配'):m.guided?tr('Proposed by Gemini · checked against pixels','Gemini 提议 · 本地像素验证通过'):
+    tag.textContent=[m.flow?(m.flowKind==='dots'?tr('Local · dot density similarity','本地 · 流式点云密度相似'):tr('Local · histogram profile similarity','本地 · 流式直方图轮廓相似')):m.sweep?tr('Independent local search in deep mode','深度模式 · 本地独立搜索'):m.expanded?tr('Local panel search within the suggested figures','建议组图内本地逐分图匹配'):m.guided?tr('Proposed by Gemini · checked against pixels','Gemini 提议 · 本地像素验证通过'):
       visionMode==='deep'&&m.confirmed?tr('Also found by guided search','深度搜索也命中此处'):'',
-      m.ai?tr('Gemini suggests ','Gemini 建议 · ')+decisionLabel(m.ai):'',
-      keepSequence(m)?tr('Check groups and times. Surrounding details also align.','周围细节也吻合，请核对组别和时间点。'):'',
+      usesModel()&&m.ai?tr('Gemini suggests ','Gemini 建议 · ')+decisionLabel(m.ai):'',
+      usesModel()&&keepSequence(m)?tr('Check groups and times. Surrounding details also align.','周围细节也吻合，请核对组别和时间点。'):'',
+      m.flow?tr('Changes ','变化趋势 ')+m.edge.toFixed(3)+tr(' · local residual ',' · 局部残差 ')+m.texture.toFixed(3)+tr('. Check gates and shared controls.','。请检查设门和共用对照。'):
       m.guided?tr('Edges ','边缘 ')+m.edge.toFixed(3)+tr(' · residual ',' · 去行列趋势后 ')+m.texture.toFixed(3):''].filter(Boolean).join(' · ');
     el.querySelector('.pair').before(tag);
   }
@@ -3281,7 +3778,7 @@ function card(m,id){
       m.lanes&&!m.panel?tr('Lane residual correlation ','泳道残差相关 ')+m.texture.toFixed(3):''].filter(Boolean).join(' · ');
     el.querySelector('.pair').before(note);
   }
-  if(m.panel||m.lanes){
+  if(m.panel||m.lanes||m.guided){
     const ratio=m.boxB[2]/m.boxB[3];
     ctx.canvas.width=Math.round(200*Math.max(1,Math.min(5,ratio)));
     ctx.canvas.height=Math.round(200*Math.max(1,Math.min(3,1/ratio)));
@@ -3358,7 +3855,8 @@ function overview(results,open,selected){
 function draw(){
   const cuts=cutSettings();
   $('cuts').hidden=!cuts.byType;
-  $('extraLabel').hidden=$('extraHint').hidden=!cuts.byType||visionMode!=='deep';
+  $('flowLabel').hidden=!cuts.byType||!usesSweep()||!hits.some(m=>m.flow);
+  $('extraLabel').hidden=$('extraHint').hidden=!cuts.byType||!usesSweep();
   for(const id of ['slider','lbl','val'])$(id).hidden=cuts.byType;
   $('secondary').hidden=true;
   $('val').textContent=(+$('slider').value/100).toFixed(2);
@@ -3381,15 +3879,14 @@ function draw(){
   const selectedHits=[],globalCut=+$('slider').value;
   let secondary=0;
   hits.forEach((m,i)=>{
-    if(m.guided&&visionMode!=='deep')return;
+    if(!inVisionMode(m))return;
     if(m.r+1e-7<(cuts.byType?matchCut(m,cuts):globalCut)/100)return;
     if(m.reason||deprioritized(m)){secondary++;if(!cuts.showSecondary)return;}
     selectedHits.push(i);
   });
   if(visionMode!=='local')selectedHits.sort((i,j)=>priority(hits[i])-priority(hits[j])||hits[j].r-hits[i].r);
   $('secondary').hidden=!secondary&&!cuts.showSecondary;
-  $('secondaryLabel').textContent=tr('Include lower-priority matches ('+secondary+'), including AI demotions',
-    '同时显示 '+secondary+' 条低优先级匹配，含 AI 建议降级的线索');
+  $('secondaryLabel').textContent=tr('Include lower-priority matches ('+secondary+')','同时显示 '+secondary+' 条低优先级匹配');
   const n=selectedHits.length;
   const h=document.createElement('h2');
   h.textContent=n?tr('Review queue · ','待复核线索 · ')+n:secondary?tr('Only lower-priority matches','仅有低优先级匹配'):tr('No matches above this threshold','当前阈值下未发现匹配');results.append(h);
@@ -3397,8 +3894,8 @@ function draw(){
   note.textContent=tr('Check the source before interpreting a match. A clear screen cannot establish reliability.','请结合原文判断相似区域。未检出匹配也不能证明论文可靠。');
   if(saturated)note.textContent+=tr(' Some repeated patterns or results reached the search limit. Split the batch for a deeper check.',' 部分重复模式或结果达到搜索上限，建议分批检查。');
   results.append(note);
-  if(visionMode==='deep'){
-    const hidden=hits.filter((m,i)=>m.guided&&!selectedHits.includes(i)).length;
+  if(usesSweep()){
+    const hidden=hits.filter((m,i)=>m.guided&&inVisionMode(m)&&!selectedHits.includes(i)).length;
     if(hidden){
       const show=document.createElement('button');
       show.textContent=tr('See all candidates at 0.80 · '+hidden+' hidden deep matches','以 0.80 展开全部候选 · 含 '+hidden+' 条未显示的深度匹配');
@@ -3416,7 +3913,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.12.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.13.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),cuts:cutSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
@@ -3438,7 +3935,7 @@ $('lang').onclick=()=>{
   words();draw();
 };
 $('slider').oninput=()=>{pageSize=10;draw();};
-for(const id of ['byType','stripCut','regionCut','wholeCut','extraCut','showSecondary'])$(id).onchange=()=>{pageSize=10;draw();};
+for(const id of ['byType','stripCut','regionCut','wholeCut','extraCut','flowCut','showSecondary'])$(id).onchange=()=>{pageSize=10;draw();};
 $('reset').onclick=()=>{$('slider').value=92;setCuts({byType:visionMode!=='local'});pageSize=10;draw();};
 $('demo').onclick=()=>start([],true);
 $('choose').onclick=()=>$('pick').click();$('folder').onclick=()=>$('dir').click();

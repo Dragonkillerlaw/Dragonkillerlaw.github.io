@@ -91,6 +91,18 @@ test('rank correlations need method review without a Pearson reference p',()=>{
     assert.equal(row.tails,undefined);
   }
 });
+test('adjacent n supplies Pearson degrees of freedom only for simple correlations',()=>{
+  const s=newStats();
+  scanText(s,'r=.50, p=.20, n=20. t(18)=2.10, p=.05. n=20, r=.50, p=.025. r=.50, n=20, p=.20. '+
+    'Spearman r=.50,p=.20,n=20. Partial correlation r=.50, p=.20, n=20. r=.50, p=.20. n=20.');
+  assert.deepEqual(s.rows.map(x=>x.kind),['r','t','r','r','r','r']);
+  assert.ok(Math.abs(s.rows[0].expected-.02476956)<1e-7);
+  assert.equal(s.rows[0].sample,20);
+  assert.equal(statusAt(s.rows[0],.05),'changed');
+  assert.equal(s.rows[2].status,'ok');
+  assert.equal(s.rows[3].status,'mismatch');
+  assert.deepEqual(s.rows.slice(-2).map(x=>[x.review,x.expected]),[['rank',undefined],['sampleMethod',undefined]]);
+});
 test('previous methods page, local exceptions, and independent documents',()=>{
   const s=newStats();
   scanText(s,'Statistical methods\nAll tests were two-sided.',1);
@@ -172,4 +184,61 @@ test('labeled data columns and no guessed labels for raw numbers',()=>{
   const t=newStats();
   scanText(t,'A,B,C\n10,4,3',0,'csv');
   assert.deepEqual(t.tables,[]);
+});
+test('matrix prompts retain specific coefficients and survive report serialization',()=>{
+  const s=newStats();
+  scanText(s,',A,B,C\nA,1,.90,.90\nB,.90,1,-.90\nC,.90,-.90,1',0,'csv');
+  const {tables,correlation}=JSON.parse(JSON.stringify(s));
+  assert.equal(correlation.triples,1);
+  assert.deepEqual(tables.map(x=>x.kind),['corrTriple']);
+  assert.equal(tables[0].loc,2);
+  assert.equal(tables[0].ref,4);
+  assert.match(tables[0].raw,/A \/ B \/ C .*-.90/);
+  assert.match(tables[0].formula,/< 0/);
+});
+test('matrix checks require labels, never fill missing pairs or mistake rounding for conflicts',()=>{
+  const t=newStats();
+  scanText(t,'\tA\tB\tC\nA\t1\t\t\nB\t.71\t1\t\nC\t.71\t.00\t1',0,'tsv');
+  assert.equal(t.correlation.triples,1);
+  assert.deepEqual(t.tables,[]);
+  const u=newStats();
+  scanText(u,'Variable,A,B,C\nA,1,.9,.90\nB,.94,1,NA\nC,.90,,1');
+  assert.equal(u.correlation.triples,0);
+  assert.equal(u.correlation.missing,1);
+  assert.deepEqual(u.tables,[]);
+  const v=newStats();
+  scanText(v,',A,B,C\nB,1,.90,.90\nA,.90,1,-.90\nC,.90,-.90,1',0,'csv');
+  assert.equal(v.correlation,undefined);
+});
+test('matrix prompts separate range, symmetry and diagonal errors',()=>{
+  const s=newStats();
+  scanText(s,'Correlation,A,B,C\nA,1.00,.80,1.12\nB,.50,1.00,.20\nC,1.12,.20,.85',0,'csv');
+  assert.deepEqual(s.tables.map(x=>x.kind).sort(),['corrDiagonal','corrRange','corrSymmetry']);
+});
+test('four individually feasible triples can fail the full matrix check',()=>{
+  const s=newStats();
+  scanText(s,',A,B,C,D\nA,1\nB,-.40,1\nC,-.40,-.40,1\nD,-.40,-.40,-.40,1',0,'csv');
+  assert.equal(s.correlation.triples,4);
+  assert.deepEqual(s.tables.map(x=>x.kind),['corrPSD']);
+  assert.match(s.tables[0].formula,/< 0/);
+});
+test('repeat evidence is independent of ending settings and restricted to structured data',()=>{
+  const s=newStats(),input=Array(100).fill('0.72').join('\n');
+  scanText(s,input);
+  assert.equal(suffixGroups(s)[0].flag,false);
+  assert.equal(s.tables.length,1);
+  assert.equal(s.tables[0].kind,'repeatedValue');
+  assert.equal(s.tables[0].count,100);
+  assert.equal(s.tables[0].lines.at(-1),100);
+  const t=newStats();
+  scanText(t,input,5);
+  assert.deepEqual(t.tables,[]);
+  const u=newStats();
+  scanText(u,['id,value',...Array.from({length:20},(_,i)=>i+','+(i<10?'.720':'.72%'))].join('\n'),0,'csv');
+  assert.deepEqual(u.tables,[]);
+});
+test('only complete duplicate records match, including text, decimal equivalents and units',()=>{
+  const s=newStats();
+  scanText(s,'Group\tA\tB\nx\t1.50\t3\nx\t1.5\t3\ny\t1.5\t3\nNA\t1.5\t3\nNA\t1.5\t3\nx\t1.5%\t3\nx\t1\t1\nx\t1\t1',0,'tsv');
+  assert.deepEqual(s.tables.map(x=>[x.kind,x.lines]),[['repeatedRow',[2,3]]]);
 });

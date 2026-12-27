@@ -17,11 +17,12 @@ let docs=[],images=[],hits=[],done=new Set(),busy=false,demo=false,saturated=fal
 let cancelled=false,runner,task,failure='',pageSize=10;
 const LIMIT=250, PIXELS=45000000;
 let pixels=0;
-const typeDefaults={strip:89,region:92,whole:97,extra:80};
+const typeDefaults={strip:89,region:92,whole:97,extra:80,flow:94};
 function detailedMatch(m){
   return m.guided&&m.family==='region'&&m.edge>=.8&&m.texture>=.8;
 }
 function matchCut(m,cuts){
+  if(m.flow)return cuts.flow;
   return detailedMatch(m)?cuts.extra:cuts[m.family];
 }
 function setCuts(saved={}){
@@ -29,7 +30,7 @@ function setCuts(saved={}){
   $('showSecondary').checked=!!saved.showSecondary;
   for(const [key,value] of Object.entries(typeDefaults)){
     const menu=$(key+'Cut');
-    if(!menu.options.length)for(let i=80;i<=100;i++)menu.add(new Option((i/100).toFixed(2),i));
+    if(!menu.options.length)for(let i=key==='flow'?94:80;i<=100;i++)menu.add(new Option((i/100).toFixed(2),i));
     menu.value=saved[key]??value;
   }
 }
@@ -55,16 +56,17 @@ function words(){
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
     title:tr('Check figures and statistics','引用之前，核对图片与数字'),
-    sub:tr('Compare figures, recalculate p-values and inspect repeated decimal endings. Start locally and choose whether to request an AI review.','比对论文内外的图片，复算 p 值，查看集中出现的小数尾数。先在本地检查，再按需开启 AI 复核。'),
+    sub:tr('Compare figures, check p-values and inspect repeated data or inconsistent correlation matrices. Both local modes work offline.','比较论文图片，复算 p 值，检查重复数据、尾数集中和相关矩阵矛盾。两种本地模式都可离线使用。'),
     hint:tr('Drop PDFs, images or data files here','拖入 PDF、图片或数据文件'),
     choose:tr('Choose files','选择文件'),folder:tr('Open folder','导入文件夹'),demo:tr('Try a demo','试用示例'),
     lbl:tr('Minimum correlation','最低相关系数'),reset:tr('Reset','恢复默认'),
     byTypeLabel:tr('Set by type','按类型设置'),stripName:typeName('strip'),regionName:typeName('region'),wholeName:typeName('whole'),
+    flowName:tr('Flow profile','流式图轮廓'),
     extraName:tr('Deep · corroborated panels','深度 · 细节吻合的分图'),
-    extraHint:tr('For new panel matches with both edge and residual correlation ≥ 0.80, the deep cutoff replaces the panel cutoff. Turn off “Set by type” for one global cutoff.','深度搜索新增的分图中，边缘和去除行列趋势后的相关系数都达到 0.80 时，使用单独的深度阈值。关闭「按类型设置」可统一控制。'),
+    extraHint:tr('For new non-flow panel matches with both edge and residual correlation ≥ 0.80, the deep cutoff replaces the panel cutoff. Turn off “Set by type” for one global cutoff.','深度搜索新增的非流式分图中，边缘和去除行列趋势后的相关系数都达到 0.80 时，使用单独的深度阈值。关闭「按类型设置」可统一控制。'),
     stop:tr('Stop','停止'),clear:tr('Clear','清空'),save:tr('Export report','导出报告'),
     how:tr('How to interpret these results','如何理解检查结果'),
-    explain:tr('Start at 0.92 or use adjustable type presets (strips 0.89, panels and local 0.92, whole 0.97). These are exploratory. Show lower-priority matches to check possible overlays, annotations or weak surrounding texture. Matching uses grayscale correlation. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','统一阈值默认 0.92，按类型可分别调整条带 0.89、分图与局部 0.92、整图 0.97。这些是试用起点。可展开低优先级结果，核实合并图、图表标注和周边纹理。分数为灰度相关系数。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。')
+    explain:tr('Start at 0.92 or use adjustable type presets (strips 0.89, panels and local 0.92, whole 0.97). These are exploratory. Show lower-priority matches to check possible overlays, annotations or weak surrounding texture. Image matches use grayscale correlation. For flow plots, r compares histogram profiles or dot density. Check legends, group labels and shared controls. Check captions, controls and credits. Automatic panel checks compare interiors on a 40 × 40 grid and verify texture. Touching or faint panels may be missed. Whole figures use 32 × 32 thumbnails. Local search samples 17–43 px windows at four scales and 15° angle steps including reflections. Each local match needs at least two locations consistent with one transformation. Use the menu to inspect them. Coordinates start at the top left of the working image. Up to four local results per image pair. Templates can match. Small, faint, smooth or vector regions can be missed. Source sides under 64 px are skipped. Limit of 250 images or 45 megapixels. Reports include filenames and previews.','统一阈值默认 0.92，按类型可分别调整条带 0.89、分图与局部 0.92、整图 0.97。这些是试用起点。可展开低优先级结果，核实合并图、图表标注和周边纹理。普通图片的分数为灰度相关系数。流式图的 r 比较直方图轮廓或点云密度。请对照图例、分组及共用对照。请回原文核对图注、共用对照和来源。自动分图在 40 × 40 网格上比较内区并核对纹理，紧贴或过淡的分图可能漏掉。整图比较 32 × 32 缩略图，局部按四种尺度抽查约 17–43 像素的方块，尝试镜像和每隔 15° 的旋转。局部至少要有两处位置符合相同的几何变换，可下拉切换查看。坐标从工作图左上角起算。每对图片最多展示四组局部线索。模板可能误报，小块、低对比度、平滑区域和矢量图可能漏检。原图任一边小于 64 像素会跳过。每批最多 250 张或 4500 万工作像素。报告包含文件名和图片预览。')
   };
   for(const [key,value] of Object.entries(labels)) $(key).textContent=value;
   document.title='BeforeYouCite · '+(report?tr('Review report','复核报告'):labels.title);
@@ -375,6 +377,7 @@ async function start(files,isDemo=false){
     if(cancelled){reset();failure='stopped';}
     busy=false;$('progress').hidden=true;words();draw();
   }
+  if(visionMode==='localDeep')await runLocalDeep();
 }
 function coverage(d){
   const parts=d.only?[]:[d.count+tr(' images',' 张图片')];
@@ -412,12 +415,13 @@ function card(m,id){
   el.innerHTML='<div class="bar"><span>'+scope+' · '+size+' · '+transform+rotation+'</span><span class="score">r = '+m.r.toFixed(4)+'</span></div><div class="pair"></div><div class="inspect"><canvas width="200" height="200"></canvas><div>'+picker+tr('Compare aligned areas','对齐区域叠加比较')+'<br>A <input type="range" aria-label="A / B" value="50"> B<div class="meta">'+tr('Check group labels, shared controls and figure credits.','对照原文核实组别、共用对照与图片来源。')+'</div></div><button></button></div>';
   let first,second,boxA,boxB;
   const slider=el.querySelector('input'), ctx=el.querySelector('canvas').getContext('2d');
-  if(visionMode!=='local'&&(m.guided||m.ai||visionMode==='deep'&&m.confirmed)){
+  if(m.guided||usesModel()&&m.ai||visionMode==='deep'&&m.confirmed){
     const tag=document.createElement('div');tag.className='aiNote';
-    tag.textContent=[m.sweep?tr('Independent local search in deep mode','深度模式 · 本地独立搜索'):m.expanded?tr('Local panel search within the suggested figures','建议组图内本地逐分图匹配'):m.guided?tr('Proposed by Gemini · checked against pixels','Gemini 提议 · 本地像素验证通过'):
+    tag.textContent=[m.flow?(m.flowKind==='dots'?tr('Local · dot density similarity','本地 · 流式点云密度相似'):tr('Local · histogram profile similarity','本地 · 流式直方图轮廓相似')):m.sweep?tr('Independent local search in deep mode','深度模式 · 本地独立搜索'):m.expanded?tr('Local panel search within the suggested figures','建议组图内本地逐分图匹配'):m.guided?tr('Proposed by Gemini · checked against pixels','Gemini 提议 · 本地像素验证通过'):
       visionMode==='deep'&&m.confirmed?tr('Also found by guided search','深度搜索也命中此处'):'',
-      m.ai?tr('Gemini suggests ','Gemini 建议 · ')+decisionLabel(m.ai):'',
-      keepSequence(m)?tr('Check groups and times. Surrounding details also align.','周围细节也吻合，请核对组别和时间点。'):'',
+      usesModel()&&m.ai?tr('Gemini suggests ','Gemini 建议 · ')+decisionLabel(m.ai):'',
+      usesModel()&&keepSequence(m)?tr('Check groups and times. Surrounding details also align.','周围细节也吻合，请核对组别和时间点。'):'',
+      m.flow?tr('Changes ','变化趋势 ')+m.edge.toFixed(3)+tr(' · local residual ',' · 局部残差 ')+m.texture.toFixed(3)+tr('. Check gates and shared controls.','。请检查设门和共用对照。'):
       m.guided?tr('Edges ','边缘 ')+m.edge.toFixed(3)+tr(' · residual ',' · 去行列趋势后 ')+m.texture.toFixed(3):''].filter(Boolean).join(' · ');
     el.querySelector('.pair').before(tag);
   }
@@ -428,7 +432,7 @@ function card(m,id){
       m.lanes&&!m.panel?tr('Lane residual correlation ','泳道残差相关 ')+m.texture.toFixed(3):''].filter(Boolean).join(' · ');
     el.querySelector('.pair').before(note);
   }
-  if(m.panel||m.lanes){
+  if(m.panel||m.lanes||m.guided){
     const ratio=m.boxB[2]/m.boxB[3];
     ctx.canvas.width=Math.round(200*Math.max(1,Math.min(5,ratio)));
     ctx.canvas.height=Math.round(200*Math.max(1,Math.min(3,1/ratio)));
@@ -505,7 +509,8 @@ function overview(results,open,selected){
 function draw(){
   const cuts=cutSettings();
   $('cuts').hidden=!cuts.byType;
-  $('extraLabel').hidden=$('extraHint').hidden=!cuts.byType||visionMode!=='deep';
+  $('flowLabel').hidden=!cuts.byType||!usesSweep()||!hits.some(m=>m.flow);
+  $('extraLabel').hidden=$('extraHint').hidden=!cuts.byType||!usesSweep();
   for(const id of ['slider','lbl','val'])$(id).hidden=cuts.byType;
   $('secondary').hidden=true;
   $('val').textContent=(+$('slider').value/100).toFixed(2);
@@ -528,15 +533,14 @@ function draw(){
   const selectedHits=[],globalCut=+$('slider').value;
   let secondary=0;
   hits.forEach((m,i)=>{
-    if(m.guided&&visionMode!=='deep')return;
+    if(!inVisionMode(m))return;
     if(m.r+1e-7<(cuts.byType?matchCut(m,cuts):globalCut)/100)return;
     if(m.reason||deprioritized(m)){secondary++;if(!cuts.showSecondary)return;}
     selectedHits.push(i);
   });
   if(visionMode!=='local')selectedHits.sort((i,j)=>priority(hits[i])-priority(hits[j])||hits[j].r-hits[i].r);
   $('secondary').hidden=!secondary&&!cuts.showSecondary;
-  $('secondaryLabel').textContent=tr('Include lower-priority matches ('+secondary+'), including AI demotions',
-    '同时显示 '+secondary+' 条低优先级匹配，含 AI 建议降级的线索');
+  $('secondaryLabel').textContent=tr('Include lower-priority matches ('+secondary+')','同时显示 '+secondary+' 条低优先级匹配');
   const n=selectedHits.length;
   const h=document.createElement('h2');
   h.textContent=n?tr('Review queue · ','待复核线索 · ')+n:secondary?tr('Only lower-priority matches','仅有低优先级匹配'):tr('No matches above this threshold','当前阈值下未发现匹配');results.append(h);
@@ -544,8 +548,8 @@ function draw(){
   note.textContent=tr('Check the source before interpreting a match. A clear screen cannot establish reliability.','请结合原文判断相似区域。未检出匹配也不能证明论文可靠。');
   if(saturated)note.textContent+=tr(' Some repeated patterns or results reached the search limit. Split the batch for a deeper check.',' 部分重复模式或结果达到搜索上限，建议分批检查。');
   results.append(note);
-  if(visionMode==='deep'){
-    const hidden=hits.filter((m,i)=>m.guided&&!selectedHits.includes(i)).length;
+  if(usesSweep()){
+    const hidden=hits.filter((m,i)=>m.guided&&inVisionMode(m)&&!selectedHits.includes(i)).length;
     if(hidden){
       const show=document.createElement('button');
       show.textContent=tr('See all candidates at 0.80 · '+hidden+' hidden deep matches','以 0.80 展开全部候选 · 含 '+hidden+' 条未显示的深度匹配');
@@ -563,7 +567,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.12.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.13.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),cuts:cutSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
@@ -585,7 +589,7 @@ $('lang').onclick=()=>{
   words();draw();
 };
 $('slider').oninput=()=>{pageSize=10;draw();};
-for(const id of ['byType','stripCut','regionCut','wholeCut','extraCut','showSecondary'])$(id).onchange=()=>{pageSize=10;draw();};
+for(const id of ['byType','stripCut','regionCut','wholeCut','extraCut','flowCut','showSecondary'])$(id).onchange=()=>{pageSize=10;draw();};
 $('reset').onclick=()=>{$('slider').value=92;setCuts({byType:visionMode!=='local'});pageSize=10;draw();};
 $('demo').onclick=()=>start([],true);
 $('choose').onclick=()=>$('pick').click();$('folder').onclick=()=>$('dir').click();

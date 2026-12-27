@@ -1,4 +1,4 @@
-BeforeYouCite · v0.12.0
+BeforeYouCite · v0.13.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -6,9 +6,10 @@ Check figures and statistics before you cite. BeforeYouCite is a free, local res
 
 把准备引用的 PDF 放进同一个文件夹，比较图片并检查统计报告。展开「粘贴数据或统计结果」，点击「试用 100 个 .72 尾数」即可查看原数和行号。本地模式无需账号、服务器、GPU 或 API 密钥。
 
-Three modes / 三种模式
+Four modes / 四种模式
 
 - Local / 本地模式　Default, no model requests. Import files to scan. 本地初筛默认阈值为 0.92。
+- Local deep / 本地深度　Run additional panel, strip and flow-plot checks on this device. 选择本地深度后导入论文，或在已有结果上直接切换。自动开始复查，无需密钥，支持中断和继续。同一文件内每批比较至多 12 张组图。
 - AI quick / AI 快速　Gemini 3.5 Flash-Lite reviews paired crops and available caption fragments. Open lower-priority matches to see possible benign explanations. AI 不会删除匹配，切回本地模式可忽略 AI 意见。
 - AI deep / AI 深度　Checks suggested regions and independently searches for similar panels and strips in each batch of up to 12 figures. 先点「AI 深度」，选择 PDF，在本地初筛完成后粘贴自己的 Gemini API 密钥，核对请求次数并点击「发送复核」。从快速切到深度时，会复用已完成的复核。即使模型未指出位置，深度模式也会在每批组图内另查分图、条带及镜像。低分匹配需要逐一核图。
 
@@ -16,11 +17,18 @@ The three type cutoffs are 0.89 for strips, 0.92 for panels and local matches, a
 
 新增的深度分图候选如同时通过边缘与残差检查（两项相关系数均 ≥ 0.80），会使用独立的深度阈值，初值为 0.80。关闭「按类型设置」后，统一阈值对所有匹配生效。这些数值是开发样本上的试用起点。即使模型判断为时间序列，多处细节和周边纹理都高度一致时也会保留提示。请回原文看组别、时间点和共用对照。
 
-All three modes run the same local statistical checks. They can flag some inconsistent summaries and concentrated endings. They cannot identify how a dataset was generated. 统计检查在三个模式下完全相同。发现小数尾数集中或报告数字矛盾时，请先核查精度与分析方法。工具不能识别随机数生成器，也不能证明数据真实或虚假。
+All four modes run the same local statistical checks. They can flag some inconsistent summaries and concentrated endings. They cannot identify how a dataset was generated. 统计检查在四个模式下完全相同。发现小数尾数集中或报告数字矛盾时，请先核查精度与分析方法。工具不能识别随机数生成器，也不能证明数据真实或虚假。
 
  The hosted app cannot read your Windows environment variables. Enter your own key only in a trusted copy. The app clears the field on submission. Requests use your Google project quota and may incur charges. Avoid confidential material. [Key management](https://aistudio.google.com/apikey) · [Pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Data terms](https://ai.google.dev/gemini-api/terms)
 
-网页无法读取 Windows 环境变量。两个 AI 模式都需要手动确认发送，使用自己的 Google 项目额度，付费项目可能产生费用。快速模式会把候选图片裁剪和可用图注片段发送给 Google，深度模式还会发送完整提取图，可能包含整页扫描图片。不要发送未公开或敏感资料。只用本地模式可离线完成检查。
+网页无法读取 Windows 环境变量。两个 AI 模式都需要手动确认发送，使用自己的 Google 项目额度，付费项目可能产生费用。快速模式会把候选图片裁剪和可用图注片段发送给 Google，深度模式还会发送完整提取图，可能包含整页扫描图片。不要发送未公开或敏感资料。两种本地模式均可离线完成检查。
+
+New in 0.13 / 新功能
+
+- Open the paste panel and click “Try a correlation matrix”. Use CSV or TSV with matching labels for your own matrix. The reader checks ranges, symmetry and some joint constraints, allowing for rounding. Expand Table checks to inspect the evidence. [Statistical methods](beforeyoucite/STATISTICS.md)
+- 展开「粘贴数据或统计结果」，点击「试用相关矩阵」。请先核实每对相关系数使用的样本是否相同。支持带相同行列名的 2–64 变量矩阵。可用结构化数据检查完全重复的数值和重复行。也可粘贴 r=.50, p=.20, n=20，按普通 Pearson 相关复算。矩阵检查和重复记录检查不解析 PDF 正文。
+- The flow reader looks for related profiles in framed filled histograms or isolated dots in sparse plots. A high profile correlation can occur with shared controls. Inspect group labels and the original files. [Evaluation and limitations](beforeyoucite/BENCHMARK.md)
+- 流式图提示只适用于部分有边框的实心直方图和稀疏散点图。分数比较轮廓或点云密度，不表示造假概率，也没有复算门内百分比。请结合原图、组别和共用对照核对。
 
 Getting started
 

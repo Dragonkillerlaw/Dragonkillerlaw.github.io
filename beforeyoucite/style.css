@@ -33,7 +33,8 @@ p,#status,.meta{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 #getKey,#aiState{color:var(--deep);font-size:15px}
 #privacy{color:var(--warm)}
 .aiNote{padding:6px 14px;font-size:15px;color:var(--deep);background:#edf6f2}
-@media(max-width:540px){#vision{padding:12px}#modes button{padding:6px 8px}#intro{gap:14px}}
+#resumeLocal{margin-top:10px}
+@media(max-width:540px){#vision{padding:12px}#modes{display:grid;grid-template-columns:1fr 1fr;width:100%}#modes button{padding:6px 8px}#intro{gap:14px}}
 #drop{text-align:center;border:1px dashed #71a294;border-radius:14px;background:#e9f3ee;padding:28px 12px;color:var(--deep)}
 #drop.over{background:#cce8da;outline:2px solid var(--deep)}
 #drop .buttons{margin-top:18px;justify-content:center}

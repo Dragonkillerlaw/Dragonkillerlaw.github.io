@@ -1,12 +1,12 @@
 {
   "name": "beforeyoucite",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test.mjs stats-test.mjs",
+    "test": "node --test test.mjs stats-test.mjs flow-test.mjs local-deep-test.mjs",
     "benchmark": "node benchmark.mjs"
   },
   "devDependencies": {

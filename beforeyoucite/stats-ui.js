@@ -27,7 +27,8 @@ function statsWords(){
     modeLabel:tr('Statistics only · skip images','只查统计，跳过图片'),
     pasteTitle:tr('Paste numbers or reported tests','粘贴数据或统计结果'),
     runText:tr('Check pasted text','检查粘贴内容'),tryStats:tr('Try 100 numbers ending in .72','试用 100 个 .72 尾数'),
-    pasteNote:tr('Use a decimal point. For a spreadsheet choose tab-separated columns. Each run replaces all results.','用小数点表示小数。从电子表格复制多列时请选择制表符分列。每次检查会替换当前结果。'),
+    tryMatrix:tr('Try a correlation matrix','试用相关矩阵'),
+    pasteNote:tr('Use a decimal point. Choose tab-separated columns for a spreadsheet. Paste one correlation matrix at a time with matching row and column labels. Each run replaces all results.','请用小数点。从电子表格复制时选制表符分列。检查相关矩阵时每次粘贴一张表，保留同序的行名和列名。每次检查会替换当前结果。'),
     statsTitle:tr('Statistics','统计复核'),widthLabel:tr('Last digits','末尾位数'),nLabel:tr('Min. group size','最少样本数'),
     distinctLabel:tr('Min. distinct values','最少不同数值'),shareLabel:tr('Flag at','提示占比 ≥'),statsReset:tr('Reset settings','恢复默认值'),
     statNote:tr('Grouped by file, precision, % and CSV/TSV column. Repeated constants stay visible below the distinct-value cutoff. PDF text can mix unrelated numbers. Check one column at a time. Rounding or fixed increments can produce clusters. Reports include the extracted numbers and matched text.',
@@ -39,7 +40,7 @@ function statsWords(){
   $('paste').placeholder='1.72\n2.72\n3.72\nF(2, 57) = 3.00, p = .003\nn = 20, M = 3.47\nn = 30, 43.8%';
   [...$('format').options].forEach((o,i)=>o.textContent=[tr('Plain text','普通文本'),tr('Tab-separated','制表符分列'),tr('Comma-separated','逗号分列')][i]);
   $('pasteBox').hidden=!!report;
-  for(const id of ['runText','tryStats','statsOnly'])$(id).disabled=busy;
+  for(const id of ['runText','tryStats','tryMatrix','statsOnly'])$(id).disabled=busy;
   $('statsPanel').hidden=busy;
   if(!busy)renderStats();
 }
@@ -50,7 +51,9 @@ function addText(name,text,format='text'){
   const d=makeDoc(name);d.only=true;d.stats=newStats();
   scanText(d.stats,text,0,format);
 }
+const matrixSample='Correlation,A,B,C\nA,1,.90,.90\nB,.90,1,-.90\nC,.90,-.90,1';
 function statsDemo(){
+  addText('Sample-correlations.csv',matrixSample,'csv');
   addText('Sample-complex.txt','Table 1\nAge\nMean (SD) 42 (8) 35 (6)\nMedian [Min, Max] 41 [24, 60] 17 [20, 55]\nTable 2\nGroup A Mean ± SD Group B Mean ± SD\nScore 18\n±2\n21\n±3');
   addText('Sample-72.txt',tailSample());
   addText('Sample-summary.csv','Variable,Mean,SD,Min,Q1,Median,Q3,Max\nA,8,1.3,5,7,8,9,11\nB,6,2,3,4,1,8,10\nC,12,-1,0,3,5,7,10','csv');
@@ -61,11 +64,12 @@ function checkPaste(sample){
   if(report||busy)return;
   if(!$('paste').value.trim()){$('paste').focus();return;}
   reset();demo=sample;
-  addText(sample?'Sample-72.txt':tr('Pasted text','粘贴内容'),$('paste').value,$('format').value);
+  addText(sample?($('format').value==='csv'?'Sample-correlations.csv':'Sample-72.txt'):tr('Pasted text','粘贴内容'),$('paste').value,$('format').value);
   words();draw();
 }
 $('runText').onclick=()=>checkPaste(false);
 $('tryStats').onclick=()=>{$('paste').value=tailSample();$('format').value='text';checkPaste(true);};
+$('tryMatrix').onclick=()=>{$('paste').value=matrixSample;$('format').value='csv';checkPaste(true);};
 const fmt=x=>String(+x.toPrecision(6));
 const where=(doc,loc)=>(doc.pdf?tr('Page ','页 '):tr('Line ','行 '))+loc;
 function node(tag,parent,label='',cls=''){
@@ -117,10 +121,30 @@ function drawGroup(parent,doc,g){
 function drawTables(parent,doc,s,alertsOnly=false){
   const labels={ratio:tr('Count / N','人数与分母'),header:tr('Column N','列分母'),bound:tr('Check group size','核实跨表分母'),
     change:tr('Mean change','均值变化'),partition:tr('Pooled mean','加权总均值'),ci:tr('CI order','区间顺序'),
-    descriptive:tr('Descriptive statistics','描述性统计')};
+    descriptive:tr('Descriptive statistics','描述性统计'),
+    repeatedValue:tr('Repeated value','完全重复的数值'),repeatedRow:tr('Repeated row','完整行重复'),
+    corrRange:tr('Correlation outside its range','相关系数超出范围'),
+    corrDiagonal:tr('Check the diagonal','请核实对角线'),
+    corrSymmetry:tr('Mirrored coefficients disagree after rounding','对称位置的差异超过舍入范围'),
+    corrTriple:tr('Three correlations cannot hold in one sample','三项相关系数无法在同一样本中同时成立'),
+    corrPSD:tr('Negative quadratic form after allowing for rounding','考虑舍入后，矩阵二次型仍为负')};
   const bad=s.tables.filter(x=>x.bad),ok=s.tables.filter(x=>!x.bad);
-  if(!s.tables.length)return;
-  node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+' / '+s.tables.length+tr(' to review',' 条待核对'));
+  if(!s.tables.length&&!s.correlation&&!s.patternLimit)return;
+  node('h3',parent,tr('Table checks','表格复核')+' · '+bad.length+tr(' to review',' 条待核对'));
+  if(s.patternLimit)node('p',parent,tr('More than 100,000 cells. Matrix and repetition checks skipped.','超过 10 万个单元格，跳过相关矩阵和重复数据检查。'),'issue');
+  if(s.correlation){
+    const c=s.correlation;
+    node('p',parent,tr('Correlation matrix','相关矩阵')+' · '+c.n+' × '+c.n+' · '+
+      c.pairs+tr(' pairs read',' 对系数已读取')+' · '+c.triples+tr(' complete triples tested',' 组三变量检验')+' · '+
+      c.missing+tr(' missing pairs',' 对缺失')+' · '+c.diagMissing+tr(' missing diagonals',' 个对角值缺失'),'meta');
+    node('p',parent,tr('Assumes the same observations and method throughout, with each value rounded by up to half its last printed unit. Pairwise deletion, different groups or a diagonal of reliability estimates can explain alerts. Missing pairs are skipped. Passing these checks does not validate the matrix.',
+      '假设所有系数采用同一批观测和同一种方法，每个数允许末位半个单位的舍入误差。成对删除缺失值、分组不同或对角线填写信度系数都可能解释提示。缺失的变量对跳过检查。未提示不能证明矩阵正确。'),'meta');
+    if(c.issues>100)node('p',parent,tr('Showing the first 100 of ','仅列出前 100 条，共 ')+c.issues+tr(' matrix alerts.',' 条矩阵提示。'),'issue');
+  }
+  if(bad.some(x=>x.kind==='repeatedRow'||x.kind==='repeatedValue')){
+    node('p',parent,tr('Value checks require at least 20 numbers and at least 50% with the same non-integer value. Rows must match in every cell, with at least two numbers including a non-integer. Repeated settings, rounding and legitimate replicates can explain these matches. This cannot identify a random number generator.',
+      '同列至少 20 个数，完全相同的非整数占一半以上（含一半）才提示。重复行要求每个单元格都相同，且至少有两个数，其中有非整数。固定设置、舍入和重复测量都可能解释这些现象。无法据此识别随机数生成器。'),'meta');
+  }
   const summaries=s.tables.filter(x=>x.kind==='descriptive');
   const layouts={packed:tr('Mean and SD in one cell','均值和标准差同格'),wrapped:tr('Split cells','跨行单元格'),
     bounds:tr('Reported range','含取值范围'),vertical:tr('Statistics in rows','统计量纵排'),
@@ -133,7 +157,7 @@ function drawTables(parent,doc,s,alertsOnly=false){
       tr(' variable groups. ',' 个变量分组。')+tr('Check the order of the displayed percentiles, mean against the range and SD ≥ 0 where available. # indicates group order. Confirm units, rounding and headers.',
       '按可用列检查分位数顺序、均值是否在范围内以及标准差是否非负。# 表示从左到右的组号。请核实单位、舍入与表头。'));
   }
-  node('p',parent,tr('Verify the column, denominator, missing data and matched groups. A group size from an earlier header is an assumed upper bound. Mean comparisons assume the same people. Only recognized layouts are checked.',
+  if(s.tables.some(x=>!x.kind.startsWith('corr')&&!x.kind.startsWith('repeated')))node('p',parent,tr('Verify the column, denominator, missing data and matched groups. A group size from an earlier header is an assumed upper bound. Mean comparisons assume the same people. Only recognized layouts are checked.',
     '请核对列顺序、有效分母和缺失值。跨表分母只作人数上限，均值比较假定样本相同。仅检查识别到的表格关系。'));
   function item(target,x){
     const row=node('div',target,'','checkRow tableCheck'+(x.bad?' mismatch':''));
@@ -149,6 +173,12 @@ function drawTables(parent,doc,s,alertsOnly=false){
       node('div',row,why,'issue');
     }
     node('div',row,x.formula,'excerpt');
+    if(x.lines){
+      node('div',row,(x.kind==='repeatedRow'?tr('Denominator includes eligible complete rows.','分母为符合条件的完整行数。'):tr('Denominator includes numbers in this column and unit.','分母为本列同单位的数值个数。'))+
+        ' '+tr('Lines','行号')+' '+[...new Set(x.lines)].join(', ')+(x.count>x.lines.length?tr(' (first 100 matches)','（前 100 次）'):''),'meta');
+    }
+    if(x.kind==='corrTriple')node('div',row,tr('Variables 1, 2 and 3 follow the label order above. A correlation matrix requires a nonnegative determinant.','变量 1、2、3 按上方名称依次编号。相关矩阵的行列式应当非负。'),'meta');
+    if(x.kind==='corrPSD')node('div',row,tr('The vector follows column order, with omitted trailing entries set to zero. Every such quadratic form must be nonnegative.','向量按列顺序排列，省略的尾项均为零。相关矩阵对任意向量的二次型应当非负。'),'meta');
   }
   const outside=x=>x.values&&(+x.values.median<+x.values.min||+x.values.median>+x.values.max);
   bad.sort((a,b)=>Number(!!outside(b))-Number(!!outside(a)));
@@ -174,6 +204,8 @@ function showTest(parent,doc,row,alpha){
   if(row.repaired)node('div',div,tr('Interpreted df as ','自由度按以下数字复算 ')+row.repaired.join(', '),'meta');
   if(row.endPage)node('div',div,tr('Joined across pages. Verify against the PDF.','跨页拼接，请对照原文。'),'meta');
   if(row.review==='rank')node('div',div,tr('Check the reported rank correlation method. No Pearson p-value was calculated.','请核对原文中的秩相关检验方法。此处未用 Pearson 公式复算 p 值。'),'meta');
+  if(row.review==='sampleMethod')node('div',div,tr('The method may require a different sample size or test. No p-value was inferred from n.','检验方法或有效样本量可能不同。此处未用 n 推算 p 值。'),'meta');
+  if(row.sample)node('div',div,tr('Assumes an ordinary Pearson test with independent pairs. Confirm the effective sample size.','假设采用普通 Pearson 检验且各对观测相互独立，请核实有效样本量。')+' n = '+row.sample+' · df = n − 2 = '+(row.sample-2),'meta');
   if(row.expected!=null){
     const prob=x=>x===0?'< 1e-300':fmt(x);
     const reasons={
@@ -279,10 +311,11 @@ function renderStats(restart=false){
     badge(flagged,' clusters',' 组尾数集中','hot');
     badge(rows.length-count-review,' compatible',' 条相容','good');
     const nDesc=s.tables.filter(x=>x.kind==='descriptive').length;
-    if(nDesc)badge(nDesc,' descriptive groups',' 组描述统计','meta');
+    if(s.correlation)badge(s.correlation.n,' matrix variables',' 个矩阵变量','meta');
+    else if(nDesc)badge(nDesc,' descriptive groups',' 组描述统计','meta');
     else if(all)node('span',heading,tr('No descriptive groups read','未读取到描述统计组'),'badge meta');
     if(!rows.length)node('span',heading,tr('No inline tests read','未读取到行内统计式'),'badge pending');
-    if(s.limited||s.missed||doc.errors||s.tablesLimited)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
+    if(s.limited||s.missed||doc.errors||s.tablesLimited||s.patternLimit)node('span',heading,tr('Partial coverage','提取不完整'),'badge hot');
     function fill(){
       if(!div.open||div.childElementCount>1)return;
       if(s.limited||s.missed||doc.errors)node('p',div,tr('Partial or missing text. See coverage below.','文字缺失或结果不完整，请查看下方检查范围。'),'issue');

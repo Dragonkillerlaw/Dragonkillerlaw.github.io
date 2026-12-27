@@ -352,11 +352,21 @@ function grid(im,rect,n){
   const [x,y,w,h]=rect,a=new Float32Array(n*n);
   // Average subpixels when scaling down to avoid aliasing small structures.
   const nx=Math.min(6,Math.ceil(w/n)),ny=Math.min(6,Math.ceil(h/n));
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    let v=0;
-    for(let r=0;r<ny;r++)for(let c=0;c<nx;c++)
-      v+=sample(im.g,im.w,x+(i+(c+.5)/nx)*w/n-.5,y+(j+(r+.5)/ny)*h/n-.5);
-    a[j*n+i]=v/(nx*ny);
+  // Refinement samples many nearly aligned boxes. Reuse each x coordinate
+  // across rows and keep the original summation order for each output cell.
+  const xs=new Float64Array(n*nx),row=new Float64Array(n);
+  for(let i=0;i<n;i++)for(let c=0;c<nx;c++)xs[i*nx+c]=x+(i+(c+.5)/nx)*w/n-.5;
+  for(let j=0;j<n;j++){
+    row.fill(0);
+    for(let r=0;r<ny;r++){
+      const z=y+(j+(r+.5)/ny)*h/n-.5;
+      for(let i=0;i<n;i++){
+        let v=row[i];
+        for(let c=0;c<nx;c++)v+=sample(im.g,im.w,xs[i*nx+c],z);
+        row[i]=v;
+      }
+    }
+    for(let i=0;i<n;i++)a[j*n+i]=row[i]/(nx*ny);
   }
   return a;
 }
@@ -552,8 +562,8 @@ function addedChannel(a,b){
   return a.ch[channel]>.53&&ratio>.78&&ratio<1.22&&
     a.ch.some((v,i)=>i!==channel&&b.ch[i]*b.color-v*a.color>Math.max(.42,v*a.color*.45));
 }
-function classify(m,images){
-  const A=images[m.a],B=images[m.b],p=patchStats(A,m.boxA),q=patchStats(B,m.boxB);
+function classify(m,images,p=patchStats(images[m.a],m.boxA),q=patchStats(images[m.b],m.boxB)){
+  const A=images[m.a];
   const strip=m.lanes||m.panel&&m.boxA[2]>3*m.boxA[3];
   m.family=strip?'strip':m.boxA?'region':'whole';
   if(m.a===m.b&&!m.t&&!m.deg&&m.boxA){
@@ -709,8 +719,8 @@ export function scan(images,progress=()=>{}){
 // review inputs intact. Fold probable annotations rather than discarding them.
 function deepAppearance(m,images){
   const copy={...m,panel:true,lanes:m.family==='strip'};
-  classify(copy,images);
   const A=images[m.a],B=images[m.b],p=patchStats(A,m.boxA),q=patchStats(B,m.boxB);
+  classify(copy,images,p,q);
   if(m.family==='strip'){
     if([p,q].every(v=>v.color>4&&v.flat>.6))return 'graphic';
     if(m.sweep&&copy.reason==='graphic'&&m.edge>.93&&m.texture>.96&&
@@ -737,22 +747,11 @@ function deepAppearance(m,images){
   };
   if(hatch(A,m.boxA)&&hatch(B,m.boxB))return 'graphic';
 }
-export {map,overlap,normalize,dot,grid,detail,residual,orders,bandRows};
+export {map,overlap,normalize,dot,grid,detail,residual,orders,bandRows,deepAppearance};
 /* GUIDED */
 if(typeof self!=='undefined' && typeof document==='undefined'){
-  self.onmessage=e=>{
-    if(!e.data.regions)return self.postMessage(scan(e.data,n=>self.postMessage({n})));
-    const verified=guidedSearch(e.data.images,e.data.regions),results=[];
-    verified.push(...panelSweep(e.data.images),...expandFigures(e.data.images,e.data.regions));
-    const pool=[...e.data.prior];
-    for(const m of verified){
-      m.reason=deepAppearance(m,e.data.images);
-      const prior=pool.findIndex(other=>sameLocation(m,other));
-      // Supplemental sweeps must not revive a local result that the model
-      // identified as a plausible overlay or shared control.
-      if(m.sweep&&prior>=0)continue;
-      results.push({m,prior});if(prior<0)pool.push(m);
-    }
-    self.postMessage(results);
+  self.onmessage=({data})=>{
+    if(Array.isArray(data))return self.postMessage(scan(data,n=>self.postMessage({n})));
+    self.postMessage(checkDeepBatch(data,flowSearch));
   };
 }

@@ -496,11 +496,193 @@ function analyzeMeans(s,lines,page,state){
     }
   }
 }
+// Numbers are compared as written decimal strings, avoiding float collisions
+// for long IDs. Keep percentages separate from proportions.
+function repeatToken(x){
+  if(!/^[-+]?(?:\d*\.)?\d+%?$/.test(x)||x.length>64)return;
+  const [whole,fraction='']=x.replace(/^[-+]|%$/g,'').split('.');
+  const int=whole.replace(/^0+/,'')||'0',frac=fraction.replace(/0+$/,'');
+  return (x[0]==='-'&&(int!=='0'||frac)?'-':'')+int+(frac?'.'+frac:'')+(x.endsWith('%')?'%':'');
+}
+function scanRepetitions(s,rows){
+  const columns=new Map(),same=new Map();
+  const width=rows[0].cells.length;
+  function add(index,key,loc,raw){
+    if(!index.has(key))index.set(key,{raw,lines:[]});
+    index.get(key).lines.push(loc);
+  }
+  let complete=0;
+  for(const {cells,loc} of rows){
+    if(cells.length!==width)continue;
+    const tokens=cells.map(repeatToken);
+    for(const [i,t] of tokens.entries()){
+      if(t==null)continue;
+      const k=i+(t.endsWith('%')?'%':'');
+      if(!columns.has(k))columns.set(k,{i,n:0,values:new Map()});
+      const col=columns.get(k);
+      col.n++;add(col.values,t,loc,cells[i]);
+    }
+    // Compare complete rows only. Require at least two numeric columns
+    // and a non-integer measurement, not a vector of binary responses.
+    if(width<2||cells.some(v=>/^(?:|[-—.]|n\/?a|nan|null|missing)$/i.test(v)))continue;
+    const numeric=tokens.filter(t=>t!=null);
+    if(numeric.length<2||!numeric.some(t=>t.includes('.')))continue;
+    complete++;
+    const key=JSON.stringify(cells.map((v,i)=>tokens[i]??v));
+    add(same,key,loc,cells.map((v,i)=>tokens[i]!=null?'#'+(i+1)+' = '+v:'').filter(Boolean).join(' · '));
+  }
+  function repeat(kind,raw,lines,n){
+    if(s.tablesLimited)return;
+    if(s.tables.length>=2500){s.tablesLimited=true;return;}
+    const count=lines.length;
+    s.tables.push({kind,loc:lines[0],raw:raw.slice(0,280),bad:true,count,n,lines:lines.slice(0,100),
+      formula:count+' / '+n+'  ('+showNum(100*count/n)+'%)'});
+  }
+  for(const {i,n,values} of columns.values()){
+    if(n<20)continue;
+    for(const [t,v] of values){
+      if(v.lines.length*2<n||!t.includes('.'))continue;
+      repeat('repeatedValue','#'+(i+1)+' = '+v.raw,v.lines,n);
+    }
+  }
+  for(const v of same.values())if(v.lines.length>1)repeat('repeatedRow',v.raw,v.lines,complete);
+}
+
+// A complete correlation matrix must have xᵀRx ≥ 0 for every vector x.
+// Factor a slightly shifted midpoint matrix to find one candidate direction.
+// Re-evaluate it against the entrywise upper bound over all rounding choices.
+// The direct bound (not a failed factorization) is the only trigger.
+function correlationWitness(a){
+  const n=a.length;
+  const l=Array.from({length:n},()=>new Float64Array(n));
+  for(let i=0;i<n;i++){
+    for(let j=0;j<=i;j++){
+      let v=i===j?1+1e-8:a[i][j].mid;
+      for(let k=0;k<j;k++)v-=l[i][k]*l[j][k];
+      if(j<i){l[i][j]=v/l[j][j];continue;}
+      if(v>0){l[i][j]=Math.sqrt(v);continue;}
+      const x=Array(i+1).fill(0);
+      x[i]=1;
+      for(let k=i-1;k>=0;k--){
+        for(let h=k+1;h<=i;h++)x[k]-=l[h][k]*x[h];
+        x[k]/=l[k][k];
+      }
+      const norm=Math.hypot(...x);
+      if(!Number.isFinite(norm))return;
+      for(let k=0;k<=i;k++)x[k]=+(x[k]/norm).toPrecision(8);
+      let upper=0;
+      for(let k=0;k<=i;k++){
+        upper+=x[k]*x[k];
+        for(let h=0;h<k;h++){
+          const coefficient=2*x[k]*x[h],entry=a[k][h];
+          upper+=coefficient*(coefficient<0?entry.lo:entry.hi);
+        }
+      }
+      if(upper < -1e-9)return {x,upper};
+      return;
+    }
+  }
+}
+
+function correlationMatrix(s,rows){
+  // An explicit row and column label match plus a unit diagonal distinguishes
+  // these blocks from ordinary observations. No inference from a PDF layout.
+  const head=rows[0],labels=head.cells.slice(1),n=labels.length;
+  if(n<2||n>64||rows.length!==n+1||labels.some(k=>!k||k.length>100)||new Set(labels).size!==n)return false;
+  const body=rows.slice(1);
+  if(body.some(({cells},i)=>cells[0]!==labels[i]||cells.length>n+1||cells.length<2))return false;
+  const explicit=/^(?:correlations?|corr|r|correlation matrix|相关(?:矩阵|系数)?)$/i.test(head.cells[0]);
+  const grid=body.map(({cells})=>Array.from({length:n},(_,j)=>(cells[j+1]||'').replace(/\*+$/,'')));
+  const missing=x=>/^(?:|[—.-]|n\/?a|nan|null|\.{2,3})$/i.test(x);
+  if(grid.some(row=>row.some(x=>!missing(x)&&(!tableNum.test(x)||!Number.isFinite(+x)))))return false;
+  if(!explicit&&grid.filter((row,i)=>+row[i]===1).length<n-1)return false;
+  const a=Array.from({length:n},()=>Array(n).fill(null));
+  const info={n,pairs:0,missing:0,diagMissing:0,triples:0,loc:head.loc,issues:0};
+  s.correlation=info;
+  let invalid=false;
+  function note(kind,indices,raw,formula){
+    if(++info.issues>100)return;
+    record(s,kind,body[indices[0]].loc,indices.map(k=>labels[k]).join(' / ')+'  ·  '+raw,formula,true,body[indices.at(-1)].loc);
+  }
+  for(let i=0;i<n;i++){
+    const d=grid[i][i];
+    if(missing(d))info.diagMissing++;
+    else if(+d!==1)note('corrDiagonal',[i],'r('+labels[i]+', '+labels[i]+') = '+d,'rᵢᵢ = 1');
+    for(let j=0;j<i;j++){
+      let lo=-1,hi=1;
+      const left=grid[i][j],right=grid[j][i],numbers=[left,right].filter(v=>!missing(v));
+      if(!numbers.length){info.missing++;continue;}
+      info.pairs++;
+      const out=numbers.find(v=>Math.abs(+v)>1);
+      if(out!=null){note('corrRange',[i,j],'r = '+out,'−1 ≤ r ≤ 1');invalid=true;continue;}
+      for(const v of numbers){
+        lo=Math.max(lo,+v-rounding(v));
+        hi=Math.min(hi,+v+rounding(v));
+      }
+      if(lo>hi+1e-12){
+        note('corrSymmetry',[i,j],left+' ↔ '+right,
+          '|Δr| = '+showNum(Math.abs(left-right))+' > '+showNum(rounding(left)+rounding(right)));
+        invalid=true;continue;
+      }
+      a[i][j]=a[j][i]={lo,hi,mid:(lo+hi)/2,raw:[...new Set(numbers)].join(' ↔ ')};
+    }
+  }
+  // Test each complete triple without filling gaps. Interval arithmetic
+  // only prompts when the largest possible determinant is still negative.
+  const squareMin=v=>v.lo<=0&&v.hi>=0?0:Math.min(v.lo*v.lo,v.hi*v.hi);
+  let badTriple=false;
+  for(let i=0;i<n;i++)for(let j=0;j<i;j++)for(let k=0;k<j;k++){
+    const u=a[k][j],v=a[k][i],w=a[j][i];
+    if(!u||!v||!w)continue;
+    info.triples++;
+    let product=-Infinity;
+    for(const x of [u.lo,u.hi])for(const y of [v.lo,v.hi])
+      product=Math.max(product,x*y*w.lo,x*y*w.hi);
+    const upper=1+2*product-squareMin(u)-squareMin(v)-squareMin(w);
+    if(upper < -1e-10){
+      badTriple=true;
+      note('corrTriple',[k,j,i],'r₁₂ = '+u.raw+' · r₁₃ = '+v.raw+' · r₂₃ = '+w.raw,
+        '1 + 2r₁₂r₁₃r₂₃ − r₁₂² − r₁₃² − r₂₃² ≤ '+showNum(upper)+' < 0');
+    }
+  }
+  if(n>=3&&!invalid&&!info.missing&&!badTriple){
+    info.full=true;
+    const result=correlationWitness(a);
+    if(result){
+      const {x,upper}=result;
+      note('corrPSD',x.map((_,i)=>i),'x = ('+x.join(', ')+')','xᵀRx ≤ '+showNum(upper)+' < 0');
+      // Keep the entire witness visible even for long labels and matrices.
+      if(!s.tablesLimited)s.tables.at(-1).raw='x = ('+x.join(', ')+')';
+    }
+  }
+  return true;
+}
+function scanDataPatterns(s,lines,format,fields){
+  const delimiter=format==='csv'?',':format==='tsv'?'\t':
+    lines.some(l=>l.includes('\t'))?'\t':lines.some(l=>l.includes(','))?',':null;
+  const rows=[];
+  let size=0;
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    if(!line.trim())continue;
+    const cells=delimiter?fields(line,delimiter).map(x=>x.trim()):line.trim().split(/\s+/);
+    if(!cells.length)return;
+    if(!delimiter&&cells.length>1&&!cells.every(v=>repeatToken(v)!=null))return;
+    if((size+=cells.length)>100000){s.patternLimit=true;return;}
+    rows.push({cells,loc:i+1});
+  }
+  if(!rows.length)return;
+  if(correlationMatrix(s,rows))return true;
+  if(rows.length===1&&rows[0].cells.length>=20&&rows[0].cells.every(v=>repeatToken(v)!=null)){
+    scanRepetitions(s,rows[0].cells.map(x=>({cells:[x],loc:rows[0].loc})));
+  }else scanRepetitions(s,rows);
+}
 export function scanTables(s,text,page,format,fields){
   if(s.tablesLimited)return;
   if(!tableState.has(s))tableState.set(s,{labels:new Map(),means:new Map()});
   const state=tableState.get(s);
   const lines=text.split('\n');
+  if(!page&&scanDataPatterns(s,lines,format,fields))return;
   if(format==='csv'||format==='tsv'){
     sheet(s,lines,format==='csv'?',':'\t',fields);
     return;

@@ -1,3 +1,20 @@
+BeforeYouCite v0.13.0 · offline deep mode, flow profiles and table checks
+
+All 44 original PDFs (643 pages) were re-extracted. The original 244 local matches agreed in location, transformation and score within 0.000001. The fixed 40 targets were counted once each using the original rules below. The new offline search ran before both model-assisted views. Switching back to local deep reproduced its list without running the sweep again.
+
+| Mode | Retractions with a target / 14 | Known targets / 40 | Recovered / 24 | Comparison papers / 30 | Comparison alerts | Mean seconds / paper |
+| --- | --- | --- | --- | --- | --- | --- |
+| Local 0.92 | 9 | 15 | 0 | 15 | 37 | 3.17 |
+| Local deep | 14 | 30 | 14 | 18 | 41 | 3.96 |
+| AI quick | 10 | 16 | 0 | 9 | 17 | 5.85 estimated |
+| AI deep | 14 | 30 | 14 | 12 | 24 | 11.63 estimated |
+
+Both deep views found 17/24 microscopy, 9/12 blot and 4/4 histogram pairs. The four histogram pairs come from one [PLOS ONE retraction notice, Figure 7](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0194455). The notice identifies additional pairs outside our preselected targets. Only synthetic examples covered dot plots. A pair of ordinary bar charts initially triggered the histogram reader. A check for wide plateaus removed that match. The same development sample informed the fix and thresholds. These results cannot predict performance on unseen papers.
+
+Comparison alerts measure review workload. For local deep 18 alerts had plausible explanations and 23 were unresolved. For AI deep those counts were 7 and 17. The true false-positive rate is unknown. Two comparison files hit internal search limits.
+
+The local times sum this run's extraction and matching stages. AI estimates include previous request times for 77 saved Gemini responses, including two service retries but excluding deliberate pacing. No new cloud calls were required. The replay verified request hashes. For one comparison file a second browser JPEG rendering after switching modes differed from the initial crop sheet. We used the sheet produced at extraction, matching the original request exactly. Statistical checks were tested separately with constructed examples.
+
 BeforeYouCite v0.12.0 · independent panel and strip search
 
 We reran the same 44 PLOS ONE PDFs (643 pages) with the same 40 preselected concerns across 14 retracted papers and 30 comparison papers. Each PDF ran individually. The 244 original local candidates matched the previous run in coordinates, transform and score within 0.000001. All 77 request bodies matched the saved Gemini requests by SHA-256. The browser replayed the 33 quick and 44 full-figure responses without making new cloud calls.

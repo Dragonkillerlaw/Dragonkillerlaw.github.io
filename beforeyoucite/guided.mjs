@@ -1,6 +1,6 @@
 // Estimate the transform independently of the model. A proposed box only
 // defines a search area. A score is always measured on the two rasters.
-import {map,overlap,normalize,dot,grid,detail,residual,orders,splitPanels,bandRows} from './engine.mjs';
+import {map,overlap,normalize,dot,grid,detail,residual,orders,splitPanels,bandRows,deepAppearance} from './engine.mjs';
 const transforms=orders(40);
 function pixelBox(im,[y,x,b,r]){
   return [x*im.w/1000,y*im.h/1000,(r-x)*im.w/1000,(b-y)*im.h/1000];
@@ -222,6 +222,33 @@ export function sameLocation(a,b){
   const close=(x,y)=>x&&y&&overlap(x,y)>.65;
   return !a.deg&&!b.deg&&a.t===b.t&&(a.a===b.a&&a.b===b.b&&close(a.boxA,b.boxA)&&close(a.boxB,b.boxB)
     ||a.a===b.b&&a.b===b.a&&close(a.boxA,b.boxB)&&close(a.boxB,b.boxA));
+}
+
+// Results index the original hit list followed by every new match in order.
+// Run the independent searches first so their matches remain available when
+// switching from AI review to local review, even on overlapping proposals.
+export function checkDeepBatch({images,regions=[],prior=[],localDeep=false,skipSweep=false},flowSearch){
+  const pool=prior.slice(),results=[];
+  function collect(matches,independent){
+    for(const m of matches){
+      const index=pool.findIndex(other=>sameLocation(m,other));
+      if(independent&&index>=0)continue;
+      // Flow plots have their own annotation masks and texture checks.
+      if(!m.flow)m.reason=deepAppearance(m,images);
+      results.push({m,prior:index});
+      if(index<0)pool.push(m);
+    }
+  }
+  if(localDeep||!skipSweep){
+    collect(flowSearch(images),true);
+    collect(panelSweep(images),true);
+  }
+  if(!localDeep&&regions.length){
+    const available=regions.filter(m=>images[m.a]&&images[m.b]);
+    collect(guidedSearch(images,available),false);
+    collect(expandFigures(images,available),false);
+  }
+  return results;
 }
 
 // The model can identify the right figures but point to an adjacent panel.
