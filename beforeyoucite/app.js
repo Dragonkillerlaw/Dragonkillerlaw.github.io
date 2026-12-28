@@ -47,11 +47,13 @@ function whySecondary(key){
     weak:tr('Agreement is weak or spatially concentrated','周围纹理一致性较弱或仅有局部吻合')}[key];
 }
 /* STATS */
+/* RNG UI */
 /* VISION */
 /* AI UI */
 function words(){
   visionWords();
   statsWords();
+  rngWords();
   document.documentElement.lang=zh?'zh-CN':'en';
   const labels={
     lang:zh?'English':'中文',offline:tr('Save offline app','保存离线版'),
@@ -193,9 +195,18 @@ function artworkKey(src){
   return String.fromCharCode(...ctx.getImageData(0,0,24,24).data);
 }
 async function extract(file,doc){
+  if(doc.workbook)return checkSequences(doc,file);
   if(/\.(txt|tsv|csv)$/i.test(file.name)){
     const content=await file.slice(0,4000000).text();
-    scanText(doc.stats,content,0,file.name.split('.').pop().toLowerCase());
+    const format=file.name.split('.').pop().toLowerCase();
+    if(format!=='txt'){
+      const truncated=file.size>4000000;
+      const data=rngTextColumns(truncated?content.slice(0,Math.max(0,content.lastIndexOf('\n'))):content,format);
+      data.limited||=truncated;
+      await checkSequences(doc,data);
+      if(cancelled)return;
+    }
+    scanText(doc.stats,content,0,format);
     if(file.size>4000000)doc.stats.limited=true;
     return;
   }
@@ -349,7 +360,7 @@ function compare(){
 async function start(files,isDemo=false){
   if(busy||report||aiBusy)return;
   const only=$('statsOnly').checked;
-  const list=[...files].filter(f=>/\.(pdf|csv|txt|tsv)$/i.test(f.name)||(!only&&/\.(png|jpe?g|webp)$/i.test(f.name)));
+  const list=[...files].filter(f=>/\.(pdf|csv|txt|tsv|xlsx)$/i.test(f.name)||(!only&&/\.(png|jpe?g|webp)$/i.test(f.name)));
   if(!list.length&&!isDemo){$('status').textContent=tr('No supported files for this mode.','所选模式下没有支持的文件。');return;}
   reset();busy=true;demo=isDemo;cancelled=false;words();
   $('results').replaceChildren();$('progress').hidden=false;$('progress').max=list.length||1;$('progress').value=0;
@@ -361,8 +372,9 @@ async function start(files,isDemo=false){
       const d=makeDoc(f.webkitRelativePath||f.name);
       $('status').textContent=d.name;
       d.pdf=/\.pdf$/i.test(f.name);
+      d.workbook=/\.xlsx$/i.test(f.name);
       if(d.pdf||/\.(csv|tsv|txt)$/i.test(f.name))d.stats=newStats();
-      d.only=only||(!d.pdf&&!!d.stats);
+      d.only=d.workbook||only||(!d.pdf&&!!d.stats);
       if(!d.only&&(images.length>=LIMIT||pixels>=PIXELS))d.limit=true;
       if(!d.limit||d.pdf)try{await extract(f,d);}catch(e){d.errors++;d.locked=e?.name==='PasswordException';}
       $('progress').value=docs.length;
@@ -381,6 +393,7 @@ async function start(files,isDemo=false){
 }
 function coverage(d){
   const parts=d.only?[]:[d.count+tr(' images',' 张图片')];
+  if(d.rng)parts.push(tr('Sequences · ','序列核查 · ')+rngSummary(d.rng));
   if(d.stats){
     if(d.pdf)parts.push(d.stats.pages+tr(' pages with text',' 页有文字'),d.stats.missed+tr(' pages missing text',' 页无可用文字'));
     parts.push(d.stats.rows.length+tr(' checks',' 条复算'),d.stats.tables.length+tr(' table checks',' 项表格核查'),d.stats.values.length+tr(' decimals',' 个小数'));
@@ -522,7 +535,7 @@ function draw(){
   results.replaceChildren();
   if(failure==='engine')$('status').textContent=tr('Comparison failed. Try a smaller batch in a current desktop browser.','比对失败，请用新版桌面浏览器缩小批次重试。');
   else if(failure==='stopped')$('status').textContent=tr('Stopped. No results kept.','已停止，未保留结果。');
-  else if(!docs.length)$('status').textContent=tr('PDF · JPEG · PNG · WebP · TXT · CSV · TSV   /   Each scan replaces the previous results.','PDF · JPEG · PNG · WebP · TXT · CSV · TSV　/　新一轮检查会替换当前结果。');
+  else if(!docs.length)$('status').textContent=tr('PDF · JPEG · PNG · WebP · TXT · CSV · TSV · XLSX   /   Each scan replaces the previous results.','PDF · JPEG · PNG · WebP · TXT · CSV · TSV · XLSX　/　新一轮检查会替换当前结果。');
   else $('status').textContent=(demo?tr('Synthetic demo · ','合成示例 · '):'')+(docs.every(d=>d.only)
     ?tr('Statistics only · Images skipped','仅检查统计 · 已跳过图片')
     :docs.length+tr(' files · ',' 个文件 · ')+images.length+tr(' extracted images · ',' 张已提取图片 · ')+docs.filter(d=>!d.count&&!d.only).length+tr(' failed image extractions',' 个文件未提取到可用图片'));
@@ -567,7 +580,7 @@ function download(name,html){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-$('offline').onclick=()=>download('BeforeYouCite-v0.13.0.html',initial);
+$('offline').onclick=()=>download('BeforeYouCite-v0.14.0.html',initial);
 $('save').onclick=()=>{
   const used=[...new Set(hits.flatMap(m=>[m.a,m.b]))];
   const data={settings:statSettings(),cuts:cutSettings(),zh,docs,demo,saturated,failure,threshold:$('slider').value,done:[...done],
@@ -575,7 +588,7 @@ $('save').onclick=()=>{
     images:images.map(({url,g,small,color,caption,...im},i)=>({...im,url:used.includes(i)?url:''})),
     hits};
   const copy=new DOMParser().parseFromString(initial,'text/html');
-  for(const id of ['pdf','pdfWorker','engine','saved'])copy.getElementById(id)?.remove();
+  for(const id of ['pdf','pdfWorker','engine','rngEngine','saved'])copy.getElementById(id)?.remove();
   const script=copy.createElement('script');script.id='saved';
   script.textContent='window.savedReview='+JSON.stringify(data).replace(/</g,'\\u003c')+';';
   copy.body.insertBefore(script,copy.body.querySelector('script'));

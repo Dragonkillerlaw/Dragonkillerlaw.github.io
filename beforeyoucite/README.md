@@ -1,4 +1,4 @@
-BeforeYouCite developer notes · 0.13.0
+BeforeYouCite developer notes · 0.14.0
 
 [Open the app](https://dragonkillerlaw.github.io/beforeyoucite/) · [User guide / 中文指南](../README.md)
 
@@ -16,9 +16,13 @@ npm test
 npm run build
 ```
 
-The build script inlines the app, CSS, matching worker and gzip-compressed PDF.js modules in index.html. Commit the regenerated file when changing the source. No npm dependencies are needed at runtime.
+The build script inlines the app, CSS, matching workers, reference sequences and gzip-compressed PDF.js modules in index.html. Commit the regenerated file when changing the source. No npm dependencies are needed at runtime.
+
+The checked-in rng-library.json contains 60 finite, little-endian float64 series. The optional make-rng-library.py generator used CPython 3.15.0 and NumPy 2.5.5. Normal builds need neither Python nor a network connection once the npm dependencies are installed. Rebuild and retest after any library change.
 
 What is measured
+
+- rng.mjs fits and checks contiguous numeric runs against the local library in a separate worker. rng-text.mjs and rng-xlsx.mjs preserve breaks and cell addresses. Only the known-sequence feature reads XLSX. The browser never needs to open workbook links or execute a formula. See [coverage and validation](STATISTICS.md).
 
 - Local deep automatically searches in the browser on import or selection. It submits no requests, can resume from completed groups, and shares independent results with AI deep. Switching back to either local mode excludes model labels and model-only proposals. Both AI modes still require an explicit send action.
 - flow.mjs detects rectangular bordered plots of limited size. The histogram reader follows dark fill up from the baseline, compares 112 resampled positions and small offsets, and checks derivative and high-frequency agreement. The sparse-dot reader compares normalized 48 × 48 density grids of isolated marks and local details. Similar axes alone are insufficient. Dense plots, unframed panels and pale fills may be skipped. Other framed graphs may look similar. Review axes and controls before interpreting a flag. Display thresholds can further restrict the candidate pool, which requires at least 0.985 histogram-profile correlation or 0.94 dot-density correlation.

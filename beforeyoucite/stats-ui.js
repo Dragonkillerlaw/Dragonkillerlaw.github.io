@@ -60,12 +60,22 @@ function statsDemo(){
   addText('Sample-table.csv','count,n,percent,baseline,final,change\n12,40,25%,11.20,14.50,4.30\n20,40,50%,2,6,4','csv');
   addText('Sample-tests.txt','F(2, 57) = 3.00, p = .003\nt(10) = 2.228, p = .050\nn = 20, M = 3.47\nn = 30, 43.8%');
 }
-function checkPaste(sample){
+async function checkPaste(sample,sampleName){
   if(report||busy)return;
   if(!$('paste').value.trim()){$('paste').focus();return;}
-  reset();demo=sample;
-  addText(sample?($('format').value==='csv'?'Sample-correlations.csv':'Sample-72.txt'):tr('Pasted text','粘贴内容'),$('paste').value,$('format').value);
+  reset();demo=sample;cancelled=false;
+  const content=$('paste').value,format=$('format').value;
+  addText(sampleName||(sample?(format==='csv'?'Sample-correlations.csv':'Sample-72.txt'):tr('Pasted text','粘贴内容')),content,format);
+  const data=rngTextColumns(content,format);
+  if(data.columns.length||format!=='text'||/^\s*[+−.-]?\d/m.test(content)&&content.includes('\n')){
+    busy=true;words();
+    $('results').replaceChildren();$('secondary').hidden=true;
+    docs[0].sampleSeries=!!sampleName;
+    try{await checkSequences(docs[0],data);}
+    finally{busy=false;if(cancelled){reset();failure='stopped';}}
+  }
   words();draw();
+  if(sampleName&&!cancelled)$('rngPanel').scrollIntoView({block:'start'});
 }
 $('runText').onclick=()=>checkPaste(false);
 $('tryStats').onclick=()=>{$('paste').value=tailSample();$('format').value='text';checkPaste(true);};

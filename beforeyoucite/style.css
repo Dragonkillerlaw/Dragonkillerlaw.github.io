@@ -78,6 +78,29 @@ h2{font-size:23px;letter-spacing:0;margin:20px 0 8px}
 #pasteBox{border:0;margin:0;padding:0 0 18px;color:var(--deep)}
 #paste{display:block;resize:vertical;font:inherit;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--ink);width:100%;padding:12px;border:1px solid #a7bdb5;border-radius:8px;margin:12px 0}
 #statsPanel{margin:16px 0 24px}
+#rngIntro{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 18px;padding:14px 18px;border:1px solid var(--line);background:white;border-radius:12px}
+#rngIntro p{margin:4px 0 0;max-width:84ch}
+#tryRng{flex-shrink:0}
+#rngPanel{scroll-margin-top:85px;margin-bottom:24px;overflow-wrap:anywhere}
+#rngPanel h2{margin:0}
+#rngCount,#rngPanel .line{font-size:14px}
+#rngAdvice{margin:5px 0 8px}
+#rngPanel .line{align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+#rngPanel .badge{white-space:normal}
+.rngHit{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-variant-numeric:tabular-nums}
+.rngHit h3{margin:0 0 6px}
+.rngHit details,#rngAbout{margin:6px 0 0;border:0;padding:5px 0}
+.rngHit summary,#rngAbout summary{color:var(--deep)}
+.rngRule{margin:5px 0;font-size:15px}
+.rngScroll{overflow:auto;max-height:360px;margin:8px 0}
+.rngScroll table{width:100%;border-collapse:collapse;font-size:15px;white-space:nowrap}
+.rngScroll td,.rngScroll th{border-bottom:1px solid var(--line);text-align:right;padding:5px 10px}
+.rngScroll th{color:black}
+.rngScroll :is(th,td):first-child{text-align:left}
+.rngHit .rngScroll tr:nth-child(6) td{border-top:2px solid var(--muted)}
+.rngList{margin:8px 0 0;border:0;padding:5px 0;color:var(--deep)}
+@media(max-width:600px){#rngIntro{flex-direction:column;align-items:start;gap:8px;padding:12px}.rngScroll table{font-size:14px}.rngScroll :is(td,th){padding:4px 6px}#rngPanel{scroll-margin-top:125px}}
+@media print{#rngIntro{display:none}.rngScroll{overflow:visible;max-height:none}}
 #statsPanel h2{margin:0}
 #statCount{color:var(--warm);font-size:14px}
 .settings{margin-top:14px;font-size:14px;gap:10px 20px}

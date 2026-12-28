@@ -9,7 +9,7 @@
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.13.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
+<header><div class="wrap bar"><span class="logo" aria-hidden="true"></span>BeforeYouCite <small>v0.14.0</small><nav><button id="offline"></button><button id="lang"></button></nav></div></header>
 <main class="wrap">
 <section id="intro">
  <div><h1 id="title"></h1><p id="sub"></p></div>
@@ -18,7 +18,7 @@
  <div id="hint"></div>
  <div class="buttons"><button id="choose" class="primary"></button><button id="folder"></button><button id="demo"></button></div>
  <label class="mode"><input id="statsOnly" type="checkbox"> <span id="modeLabel"></span></label>
- <input hidden id="pick" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.tsv" multiple>
+ <input hidden id="pick" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.tsv,.xlsx" multiple>
  <input hidden id="dir" type="file" multiple webkitdirectory>
  </div>
 </section>
@@ -37,6 +37,10 @@
  </div>
  <p id="aiState" role="status"></p>
  <button hidden id="resumeLocal"></button>
+</section>
+<section id="rngIntro" aria-labelledby="rngName">
+ <div><span id="rngName"></span><p id="rngHelp"></p></div>
+ <button id="tryRng"></button>
 </section>
 <details id="pasteBox"><summary id="pasteTitle"></summary>
  <textarea id="paste" rows="5" maxlength="2000000" spellcheck="false" aria-labelledby="pasteTitle"></textarea>
@@ -61,6 +65,11 @@
 <div role="status" id="status"></div>
 <label id="secondary" hidden><input id="showSecondary" type="checkbox"> <span id="secondaryLabel"></span></label>
 <progress hidden id="progress"></progress>
+<section id="rngPanel" hidden aria-labelledby="rngTitle">
+ <div class="bar"><h2 id="rngTitle"></h2><span id="rngCount" role="status"></span></div>
+ <p id="rngAdvice"></p><div id="rngOutput"></div>
+ <details id="rngAbout"><summary id="rngMethod"></summary><div id="rngScope"></div></details>
+</section>
 <section id="statsPanel" hidden>
  <div class="bar"><h2 id="statsTitle"></h2><span id="statCount" role="status"></span></div>
  <div id="statFilters"></div>
@@ -86,6 +95,7 @@ Copyright Mozilla Foundation. Distributed as compressed modules in this file.
 <script type="text/plain" id="pdf">@@LIB@@</script>
 <script type="text/plain" id="pdfWorker">@@WORKER@@</script>
 <script type="text/plain" id="engine">/* MATCH */</script>
+<script type="text/plain" id="rngEngine">/* RNG WORKER */</script>
 <script>/* LOGIC */</script>
 </body>
 </html>

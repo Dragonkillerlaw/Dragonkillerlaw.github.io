@@ -1,8 +1,25 @@
-BeforeYouCite · Statistics in v0.13.0
+BeforeYouCite · Statistics in v0.14.0
 
 [Open the tool](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build](README.md)
 
 Reading the results
+
+Known random sequences / 已知随机序列核查
+
+The separate local sequence panel compares numeric columns with a small fixed library of scientific simulation outputs. Try the simulated series on the main page. It deliberately contains a match. With your own data, first check the measurement description, source files, analysis code and any disclosed simulation, imputation or graphical jitter. A match indicates numerical agreement. It cannot establish how a number entered a paper or the authors’ intent.
+
+请提供原始顺序的数值列，尽量使用补充材料中的源数据，避免先排序或四舍五入。网页会列出原始单元格、拟合和后续核对值、误差及参考序列的位置。先核对论文有没有说明模拟、插补或绘图抖动，再决定是否需要进一步核查。查不到匹配也不能证明数据真实。
+
+- Input can be an unencrypted XLSX workbook, UTF-8 CSV/TSV or a pasted numeric column. The other statistical checks do not read XLSX. The sequence check skips PDFs, figures and TXT files. A break in a column ends the current run. CSV and TSV accept one record per line, decimal points and scientific notation. Unsupported quotes, very long records or limits stop the scan and produce a partial-coverage message. Text files used for this check have a 4 MB read limit, 256 columns, 65,536 characters per line and 100,000 fields. Pasting is limited to 2 million characters.
+- XLSX uses visible, literal numeric cells only. Hidden rows and columns, formulas, dates, errors, blank cells and numbers stored as strings can interrupt a series. It accepts standard UTF-8 OpenXML with stored or deflated ZIP entries. Limits include 16 MiB on disk, 32 MiB declared uncompressed, 8 MiB per parsed XML part, 512 archive entries, 64 sheets and 100,000 sheet cells. For oversized workbooks, export a smaller sheet with full precision and keep the original row order.
+- Each of 10 seeds (0, 1, 7, 10, 42, 100, 123, 1234, 2024, 2025) starts a fresh 512-value sequence for each of six functions. These are NumPy RandomState randn and random_sample, NumPy default_rng standard_normal and random, and Python random gauss and random. No additional libraries, seeds or transformations are inferred. The technique is related to [Blacklight’s worked examples](https://blacklight.science/posts/papers-report-rng-data/) and the independent [Metascience Observatory project](https://github.com/The-Metascience-Observatory/metascience-observatory-rng-detector). Our implementation and operating limits are separate.
+- Index contiguous 12-point candidate windows by the relative shape of the first five values. For a candidate alignment, fit one linear shift and scale on those five values by least squares. Check every point in order including at least seven additional values. Every absolute error must be at most 0.00000005 times the range of the first five observed values. Extend until a gap, repeat, mismatch or limit. Count overlapping starts separately in coverage and merge hits for the same alignment. Displayed positions start at 1. The coefficients shown in the summary are rounded. Expand the comparison to see full precision.
+- Eligibility filters skip coarse, nearly constant, very large relative to the range, insufficiently varying, and near-duplicate values. The initial five numbers must span at least 0.00000001 and at least 5% of the full window range. Two direction changes and at least six non-integer observations off a coarse decimal grid are required. See rng.mjs for exact numerical tests. Scanning stops or truncates at 256 eligible columns, 200,000 stored entries, one million candidate comparisons, 24 hits or 8,192 evidence points per input. The panel distinguishes no eligible windows, no match, partial coverage and read errors.
+- This is a conservative screening rule with a fixed tolerance. Searching many offsets and series creates many opportunities for a match. The later points verify the fit, but participate in candidate selection and are not a separate blind dataset. The displayed error is not a p-value. Unlisted generators or seeds, transformed, clipped or reordered series and values rounded for publication can escape detection. The tool makes no estimate of the prevalence of generated data.
+
+Development check in v0.14.0
+
+The local browser workflow located all 35 expected runs in a synthetic suite of 75 files. This included 24 raw, shifted or embedded cases, three restarts after an interruption and eight runs from the modern NumPy interface. The expected labels account for both NumPy interfaces. No other runs were reported. In particular, 1,200 control columns of 30 values each, spanning ten distributions from independent streams outside the library, triggered no sequence matches. These are development checks of numeric matching. They do not estimate sensitivity or false alarms in published papers. A known real-data example is the [open workbook](https://zenodo.org/records/17702665) linked by [PLOS ONE](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0344573). It was already known during development and is excluded from those counts.
 
 Correlation matrices and exact repeats
 

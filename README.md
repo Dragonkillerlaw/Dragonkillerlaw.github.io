@@ -1,4 +1,4 @@
-BeforeYouCite · v0.13.0
+BeforeYouCite · v0.14.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -17,13 +17,17 @@ The three type cutoffs are 0.89 for strips, 0.92 for panels and local matches, a
 
 新增的深度分图候选如同时通过边缘与残差检查（两项相关系数均 ≥ 0.80），会使用独立的深度阈值，初值为 0.80。关闭「按类型设置」后，统一阈值对所有匹配生效。这些数值是开发样本上的试用起点。即使模型判断为时间序列，多处细节和周边纹理都高度一致时也会保留提示。请回原文看组别、时间点和共用对照。
 
-All four modes run the same local statistical checks. They can flag some inconsistent summaries and concentrated endings. They cannot identify how a dataset was generated. 统计检查在四个模式下完全相同。发现小数尾数集中或报告数字矛盾时，请先核查精度与分析方法。工具不能识别随机数生成器，也不能证明数据真实或虚假。
+New in 0.14 / 已知随机序列核查
+
+- Choose “Try a simulated series” or open a CSV, TSV or .xlsx attachment. A local comparison against 60 reference series checks for at least 12 consecutive high-precision numbers. Open the result to see original cells, fitted values, validation values and errors. Excel workbooks run only this check. [Method and limits](beforeyoucite/STATISTICS.md)
+- 点击「试用模拟数据」，或直接拖入补充数据表。保留原顺序和小数精度。可展开每条结果，前 5 个值用于拟合，随后至少 7 个值逐项核对。Excel 工作簿仅核查序列。粘贴和 CSV、TSV 仍支持原有统计检查。
+- 核对方法和图注。模拟、绘图抖动和插补都可能用到随机数。命中不能单独证明造假，未命中也不能证明真实。此项完全离线，四种图片模式下使用相同的参考库。导出的报告包括命中的单元格和原值。
 
  The hosted app cannot read your Windows environment variables. Enter your own key only in a trusted copy. The app clears the field on submission. Requests use your Google project quota and may incur charges. Avoid confidential material. [Key management](https://aistudio.google.com/apikey) · [Pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Data terms](https://ai.google.dev/gemini-api/terms)
 
 网页无法读取 Windows 环境变量。两个 AI 模式都需要手动确认发送，使用自己的 Google 项目额度，付费项目可能产生费用。快速模式会把候选图片裁剪和可用图注片段发送给 Google，深度模式还会发送完整提取图，可能包含整页扫描图片。不要发送未公开或敏感资料。两种本地模式均可离线完成检查。
 
-New in 0.13 / 新功能
+Other checks / 其他核查
 
 - Open the paste panel and click “Try a correlation matrix”. Use CSV or TSV with matching labels for your own matrix. The reader checks ranges, symmetry and some joint constraints, allowing for rounding. Expand Table checks to inspect the evidence. [Statistical methods](beforeyoucite/STATISTICS.md)
 - 展开「粘贴数据或统计结果」，点击「试用相关矩阵」。请先核实每对相关系数使用的样本是否相同。支持带相同行列名的 2–64 变量矩阵。可用结构化数据检查完全重复的数值和重复行。也可粘贴 r=.50, p=.20, n=20，按普通 Pearson 相关复算。矩阵检查和重复记录检查不解析 PDF 正文。
@@ -33,7 +37,7 @@ New in 0.13 / 新功能
 Getting started
 
 1. Open the checker in a recent desktop Chrome or Edge browser. Click “Try a demo” to see a flipped region and a rotated copy. Switch languages in the top bar.
-2. Choose a folder or select PDF, PNG, JPEG, WebP, UTF-8 TXT, CSV and TSV files. Switch on Statistics only to skip image matching. You can also paste text or spreadsheet columns. Each scan replaces the previous results.
+2. Choose a folder or select PDF, PNG, JPEG, WebP, UTF-8 TXT, CSV, TSV and XLSX files. Switch on Statistics only to skip image matching. You can also paste text or spreadsheet columns. Each scan replaces the previous results.
 3. Check coverage first. Open “Inspect panel boundaries” to see which rectangular regions were compared. Files without usable images can still have extractable text. Remaining files may still contain unsupported figures.
 4. Start at 0.92. Lower the cutoff to see weaker matches. Compare the highlighted areas with the blend slider and check captions, control groups, credits and corrections in the source papers.
 5. Mark reviewed pairs and export a portable, interactive HTML report before closing the page. To run without an internet connection, choose “Save offline app” and open that file locally.
