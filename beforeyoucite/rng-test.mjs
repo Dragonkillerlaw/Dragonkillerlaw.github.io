@@ -94,7 +94,7 @@ test('constant, repeated, discrete, offset-dominated and low-variation input is 
 
 test('resource bounds are reported even if nothing was found',()=>{
   const blank={...column(),cells:Array(200001).fill(null)};
-  assert.deepEqual(scanRng([blank],[stream()]),{limited:true,hits:[],checked:0});
+  assert.deepEqual(scanRng([blank],[stream()]),{limited:true,hits:[],checked:0,near:[],nearChecked:0});
   const emptyStream=stream([]);
   const late=scanRng([column()],[...Array(128).fill(emptyStream),stream()]);
   assert.equal(late.limited,true);
@@ -111,4 +111,90 @@ test('evidence is explicitly truncated for a very long matching run',()=>{
   assert.equal(hits.length,1);
   assert.equal(hits[0].points.length,8192);
   assert.equal(hits[0].points.at(-1).at,'B8193');
+});
+
+const change=(source,index=7)=>source.map((x,i)=>i===index?-x:x);
+const extension=[...series,...series.map(x=>1+.3*x*x)];
+
+test('one changed sign retains the complete evidence and excludes only the mismatch from maxError',()=>{
+  const values=change(series);
+  values[11]+=2e-8;
+  const result=run(values);
+  assert.equal(result.nearChecked,1);
+  assert.equal(result.near.length,1);
+  assert.equal(result.hits.length,0);
+  assert.equal(result.checked,4);
+  const [h]=result.near;
+  assert.deepEqual([h.start,h.offset,h.mismatchIndex,h.scale,h.shift],[0,0,7,1,0]);
+  assert.equal(h.maxError,Math.abs(values[11]-series[11]));
+  assert.deepEqual(h.points,series.map((predicted,i)=>({at:'B'+(i+2),observed:values[i],predicted})));
+});
+
+test('one outlier in positions 6 through 12 cannot spoil the prefix query or refit the line',()=>{
+  for(let index=5;index<=11;index++){
+    const observed=extension.map(x=>-2*x+3.5);
+    observed[index]=1e9;
+    const {near}=run([null,...observed],[.012,.45,...extension]);
+    assert.equal(near.length,1);
+    assert.deepEqual([near[0].mismatchIndex,near[0].start,near[0].offset],[index,1,2]);
+    assert.ok(Math.abs(near[0].scale+2)<1e-12);
+    assert.ok(Math.abs(near[0].shift-3.5)<1e-12);
+  }
+});
+
+test('complete runs require five good neighbors on both sides and exactly one changed value',()=>{
+  assert.equal(run(series).near.length,0);
+  assert.equal(run(change(series,9)).near.length,1);
+  for(const i of [0,4,10,14])assert.equal(run(change(series,i)).near.length,0);
+  assert.equal(run(change(series).slice(0,14)).nearChecked,0);
+  const twoBad=change(change(extension,7),21);
+  assert.equal(run(twoBad,extension).near.length,0);
+  assert.equal(run([...series,8],[...series,9]).near.length,0);
+  assert.equal(run([7,...series],[9,...series]).near.length,0);
+  assert.equal(run([...change(series),.321],series).near.length,0);
+});
+
+test('missing cells, coarse data and duplicate values cannot become one-off evidence',()=>{
+  for(const value of [null,NaN,Infinity,series[5]]){
+    const obs=series.slice();obs[7]=value;
+    const result=run(obs);
+    assert.equal(result.near.length,0);
+    assert.equal(result.nearChecked,0);
+  }
+  const coarse=change(series).map(v=>+v.toFixed(4));
+  assert.equal(run(coarse).nearChecked,0);
+  const cols=[column(series.slice(0,7)),column(change(series).slice(7))];
+  assert.equal(scanRng(cols,[stream()]).near.length,0);
+});
+
+test('strict matches on both sides stay intact when the entire run has one change',()=>{
+  const {hits,near}=run(change(extension,13),extension);
+  assert.deepEqual(hits.map(h=>[h.start,h.offset,h.points.length]),[[0,0,13],[14,14,16]]);
+  assert.deepEqual(near.map(h=>[h.mismatchIndex,h.points.length]),[[13,30]]);
+});
+
+test('same alignment keeps the longest whole segment, breaking ties by earlier position',()=>{
+  for(const length of [15,17]){
+    const second=extension.slice(13,13+length);
+    const result=run([...change(series),null,...change(second)],[...series,.26,...second]);
+    assert.equal(result.nearChecked,2);
+    const aligned=result.near.filter(h=>h.offset===h.start);
+    assert.equal(aligned.length,1);
+    assert.equal(aligned[0].start,length===15?0:16);
+  }
+});
+
+test('near limits leave the original strict evidence budget available',()=>{
+  const cols=[...Array.from({length:13},()=>column(change(series))),column()];
+  const result=scanRng(cols,[stream()]);
+  assert.equal(result.near.length,12);
+  assert.equal(result.limited,true);
+  assert.equal(result.hits.length,1);
+  assert.equal(result.hits[0].points.length,15);
+  const long=Array.from({length:513},(_,i)=>Math.sin(2.13*i+.23)+Math.cos(.51*i+.84));
+  const over=run(change(long),long);
+  assert.equal(over.nearChecked,0);
+  assert.equal(over.near.length,0);
+  assert.equal(over.limited,true);
+  assert.ok(over.hits.length>0);
 });

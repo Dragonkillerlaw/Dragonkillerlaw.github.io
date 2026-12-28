@@ -6,7 +6,7 @@ import random
 import numpy as np
 
 SEEDS = [0, 1, 7, 10, 42, 100, 123, 1234, 2024, 2025]
-COUNT = 512
+COUNT = 1024
 
 
 def generate(seed):

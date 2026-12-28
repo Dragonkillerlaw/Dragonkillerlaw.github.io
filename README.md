@@ -1,4 +1,4 @@
-BeforeYouCite · v0.14.0
+BeforeYouCite · v0.15.0
 
 [Open the checker / 打开工具](https://dragonkillerlaw.github.io/beforeyoucite/) · [Source and build instructions](beforeyoucite/) · [Offline HTML](https://github.com/Dragonkillerlaw/Dragonkillerlaw.github.io/raw/refs/heads/main/beforeyoucite/index.html)
 
@@ -17,7 +17,10 @@ The three type cutoffs are 0.89 for strips, 0.92 for panels and local matches, a
 
 新增的深度分图候选如同时通过边缘与残差检查（两项相关系数均 ≥ 0.80），会使用独立的深度阈值，初值为 0.80。关闭「按类型设置」后，统一阈值对所有匹配生效。这些数值是开发样本上的试用起点。即使模型判断为时间序列，多处细节和周边纹理都高度一致时也会保留提示。请回原文看组别、时间点和共用对照。
 
-New in 0.14 / 已知随机序列核查
+New in 0.15 / 已知随机序列核查
+
+- Open “Try a simulated series” to compare a strict run with a single changed cell. Each of the 60 reference series now covers the first 1,024 draws. A separate section marks one discrepancy inside an otherwise matching run. Expand it to inspect the observed value and the estimate side by side.
+- 点击「试用模拟数据」，对照原始列和只改了一个正负号的列。新版分别列出「严格吻合」与「仅一处不符」。后者要求连续 15–512 项、仅一处超差、该处前后各至少 5 项吻合。两类提示可以覆盖同一段数据，请勿把计数相加。
 
 - Choose “Try a simulated series” or open a CSV, TSV or .xlsx attachment. A local comparison against 60 reference series checks for at least 12 consecutive high-precision numbers. Open the result to see original cells, fitted values, validation values and errors. Excel workbooks run only this check. [Method and limits](beforeyoucite/STATISTICS.md)
 - 点击「试用模拟数据」，或直接拖入补充数据表。保留原顺序和小数精度。可展开每条结果，前 5 个值用于拟合，随后至少 7 个值逐项核对。Excel 工作簿仅核查序列。粘贴和 CSV、TSV 仍支持原有统计检查。

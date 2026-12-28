@@ -99,6 +99,11 @@ h2{font-size:23px;letter-spacing:0;margin:20px 0 8px}
 .rngScroll :is(th,td):first-child{text-align:left}
 .rngHit .rngScroll tr:nth-child(6) td{border-top:2px solid var(--muted)}
 .rngList{margin:8px 0 0;border:0;padding:5px 0;color:var(--deep)}
+.rngNearGroup{margin:12px 0;padding:10px 14px;border:1px solid var(--line);border-radius:8px}
+.rngNearGroup>summary{font-size:16px;color:var(--deep)}
+.rngDiff{display:flex;gap:4px 20px;flex-wrap:wrap;margin:8px 0;padding:8px 12px;border-left:3px solid var(--warm);font-size:15px}
+.rngDiff,.rngMismatch{background:#fff5e9;color:#813512}
+.rngScroll thead{position:sticky;top:0;background:white}
 @media(max-width:600px){#rngIntro{flex-direction:column;align-items:start;gap:8px;padding:12px}.rngScroll table{font-size:14px}.rngScroll :is(td,th){padding:4px 6px}#rngPanel{scroll-margin-top:125px}}
 @media print{#rngIntro{display:none}.rngScroll{overflow:visible;max-height:none}}
 #statsPanel h2{margin:0}

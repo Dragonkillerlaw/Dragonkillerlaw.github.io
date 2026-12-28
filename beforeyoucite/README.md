@@ -1,4 +1,4 @@
-BeforeYouCite developer notes · 0.14.0
+BeforeYouCite developer notes · 0.15.0
 
 [Open the app](https://dragonkillerlaw.github.io/beforeyoucite/) · [User guide / 中文指南](../README.md)
 
@@ -22,7 +22,7 @@ The checked-in rng-library.json contains 60 finite, little-endian float64 series
 
 What is measured
 
-- rng.mjs fits and checks contiguous numeric runs against the local library in a separate worker. rng-text.mjs and rng-xlsx.mjs preserve breaks and cell addresses. Only the known-sequence feature reads XLSX. The browser never needs to open workbook links or execute a formula. See [coverage and validation](STATISTICS.md).
+- rng.mjs checks contiguous runs against 60 local reference series of 1,024 values in a separate worker. Strict matches and single discrepancies have separate results. rng-text.mjs and rng-xlsx.mjs preserve breaks and cell addresses. Only the known-sequence feature reads XLSX. The browser never needs to open workbook links or execute a formula. See [coverage and validation](STATISTICS.md).
 
 - Local deep automatically searches in the browser on import or selection. It submits no requests, can resume from completed groups, and shares independent results with AI deep. Switching back to either local mode excludes model labels and model-only proposals. Both AI modes still require an explicit send action.
 - flow.mjs detects rectangular bordered plots of limited size. The histogram reader follows dark fill up from the baseline, compares 112 resampled positions and small offsets, and checks derivative and high-frequency agreement. The sparse-dot reader compares normalized 48 × 48 density grids of isolated marks and local details. Similar axes alone are insufficient. Dense plots, unframed panels and pale fills may be skipped. Other framed graphs may look similar. Review axes and controls before interpreting a flag. Display thresholds can further restrict the candidate pool, which requires at least 0.985 histogram-profile correlation or 0.94 dot-density correlation.
